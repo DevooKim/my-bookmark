@@ -10,6 +10,7 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
   BookmarkPlus,
   Clock,
+  Copy,
   Edit,
   MoreVertical,
   Plus,
@@ -550,6 +551,17 @@ function BookmarkCard({
               >
                 <Edit className="h-4 w-4" /> 편집
               </button>
+              {bookmark.kind === "link" ? (
+                <button
+                  className="menu-item"
+                  onClick={() =>
+                    runMenuAction(() => void copyBookmarkLink(bookmark.url))
+                  }
+                  type="button"
+                >
+                  <Copy className="h-4 w-4" /> 링크 복사
+                </button>
+              ) : null}
               {bookmark.aiStatus !== "pending" ? (
                 <button
                   className="menu-item"
@@ -589,6 +601,15 @@ function BookmarkCard({
       </div>
     </article>
   );
+}
+
+async function copyBookmarkLink(url: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.success("링크를 복사했어요");
+  } catch {
+    toast.error("링크를 복사하지 못했어요");
+  }
 }
 
 // Thumbnails are short-lived signed URLs; a list restored from IndexedDB can

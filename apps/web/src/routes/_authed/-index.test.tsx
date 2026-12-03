@@ -650,6 +650,26 @@ describe("EditBookmarkDialog", () => {
     ).toBeTruthy();
   });
 
+  it("copies the bookmark link from the menu and closes it", async () => {
+    vi.mocked(listCategories).mockResolvedValue({ items: [] });
+    vi.mocked(listBookmarks).mockResolvedValue({
+      items: [bookmark],
+      nextCursor: null,
+    });
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+
+    renderHome();
+
+    fireEvent.click(await screen.findByRole("button", { name: "북마크 메뉴" }));
+    fireEvent.click(screen.getByRole("button", { name: "링크 복사" }));
+
+    expect(writeText).toHaveBeenCalledWith("https://example.com/react");
+    expect(screen.queryByRole("button", { name: "링크 복사" })).toBeNull();
+
+    vi.unstubAllGlobals();
+  });
+
   it("recategorizes a done bookmark after user confirmation", async () => {
     vi.mocked(listCategories).mockResolvedValue({ items: [] });
     vi.mocked(listBookmarks).mockResolvedValue({
