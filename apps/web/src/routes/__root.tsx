@@ -6,6 +6,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { showAppUpdateToast, watchForAppUpdate } from "../lib/app-update";
 import { registerServiceWorker } from "../lib/service-worker";
 import appCss from "../styles.css?url";
 
@@ -45,6 +46,17 @@ function App() {
         defaultOptions: { queries: { staleTime: 30_000 } },
       }),
   );
+
+  useEffect(() => {
+    // dev has no version.json matching the running bundle.
+    if (!import.meta.env.PROD) {
+      return;
+    }
+    return watchForAppUpdate({
+      currentBuildId: __BUILD_ID__,
+      onUpdate: () => void showAppUpdateToast(),
+    });
+  }, []);
 
   useEffect(() => {
     void registerServiceWorker();

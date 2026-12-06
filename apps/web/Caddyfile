@@ -19,7 +19,7 @@
         header @styles Cache-Control "no-cache"
         @icons path /icons/* /manifest.webmanifest
         header @icons Cache-Control "public, max-age=3600"
-        @revalidate path /sw.js /index.html
+        @revalidate path /sw.js /index.html /version.json
         header @revalidate Cache-Control "no-cache"
 
         @assetPaths path /assets/* /icons/*

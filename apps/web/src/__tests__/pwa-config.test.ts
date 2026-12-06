@@ -97,5 +97,6 @@ describe("PWA configuration", () => {
     expect(caddyfile).toContain('Cache-Control "no-cache"');
     expect(caddyfile).toContain("/icons/* /manifest.webmanifest");
     expect(caddyfile).toContain("try_files {path} /index.html");
+    expect(caddyfile).toContain("/sw.js /index.html /version.json");
   });
 });

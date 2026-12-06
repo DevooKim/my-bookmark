@@ -72,6 +72,7 @@ self.addEventListener('notificationclick', (event) => {
 
 - `push` 핸들러에서 `showNotification`을 **반드시 호출**한다 — iOS/크롬 모두 푸시를 받고 알림을 안 띄우면 이후 구독이 불이익을 받는다.
 - SW 업데이트: `skipWaiting` + `clients.claim`으로 단순하게. (1인 서비스 — 정교한 업데이트 UX 불필요)
+- 새 버전 알림: 빌드마다 `__BUILD_ID__`와 같은 값을 `/version.json`(`no-cache`)으로 내보낸다. 실행 중인 앱은 시작 시·포그라운드 복귀 시·30분마다 이 파일을 `no-store`로 읽어 값이 다르면 `새로고침` 버튼이 있는 고정 토스트를 띄운다(`apps/web/src/lib/app-update.ts`). `sw.js` 바이트는 SW 소스가 바뀔 때만 달라지므로 SW 업데이트 이벤트를 버전 신호로 쓰지 않는다. HTML 내비게이션은 SW가 캐시하지 않아 새로고침만으로 새 번들을 받는다.
 
 ## Manifest (apps/web/public/manifest.webmanifest)
 
