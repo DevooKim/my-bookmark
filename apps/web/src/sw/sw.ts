@@ -149,7 +149,7 @@ async function networkFirst(
 // 직전 요청이 기다려도 답이 없었는지
 let isUnresponsive = false;
 
-// 셸과 고정 이름 CSS용. 서버에 닿지 않으면(지하철, VPN 꺼짐) 연결이 실패로 끝나기까지 오래
+// 셸과 고정 이름 CSS용. 서버에 닿지 않으면(지하철, 서버 중단) 연결이 실패로 끝나기까지 오래
 // 걸리므로, 저장된 사본이 있으면 잠깐만 기다린 뒤 그것으로 연다.
 async function assetNetworkFirst(
   request: Request,

@@ -151,7 +151,7 @@ async function parseJsonResponse<T>(
 }
 
 export async function getMe(): Promise<MeResponse> {
-  // 연결 확인을 겸한다. VPN이 꺼지면 요청도, 그 앞의 만료된 토큰 갱신도 한참 매달려 있으므로
+  // 연결 확인을 겸한다. 서버에 닿지 않으면 요청도, 그 앞의 토큰 갱신도 한참 매달려 있으므로
   // 8초 안에 끝나지 않으면 끊긴 것으로 본다.
   const timeout = AbortSignal.timeout(8000);
   const response = await Promise.race([

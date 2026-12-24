@@ -5,7 +5,7 @@
 ## 현재 상태
 
 - **현재 Phase**: Go API 및 정적 웹/Caddy 전환 구현·검증과 main push·myserver 배포 완료. 장소 백필(365개 중 11개, OpenRouter 크레딧 부족)과 MCP/pgvector 원격 검증은 별도 대기 중이다.
-- **최종 갱신**: 2026-11-16 (main cutover commit `39a790f88240987615b0b45fb9aaeb307fec3f0b`; 운영 배포·복구 절차·검증 결과 기록)
+- **최종 갱신**: 2026-12-24 (모바일 중심 웹 사용성 개선 `60b153c` 운영 배포)
 
 ## Phase 체크리스트
 
@@ -27,11 +27,21 @@
 - [x] 후속 — Discord 서비스 장애·비정상 접근 모니터링
 - [x] 후속 — IndexedDB 쿼리 캐시 영속화(로컬 우선 표시 + 백그라운드 refetch)
 - [x] 후속 — 북마크 다중 장소 추출·국내 네이버/해외 구글 링크(1단계), 좌표 조회·`/map` 지도·게시물별 마커 그룹·지도 검색·백필 스크립트(2단계) — 설계: `docs/superpowers/specs/2026-11-15-bookmark-places-map-design.md`
+- [x] 후속 — 모바일 중심 시인성·사용성·직관성 개선(글자 대비, 한 줄 필터·URL 유지, 카드·시트, 리마인더 수정, 지도 핀 가림, 서버 불통 시 열기, Android 링크 공유)
 
 ## 결정 로그 (스펙과 다르게 한 것, 스펙에 없어서 정한 것)
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 2026-12-24 | 모바일 사용성 개선(`afd58eb` API, `60b153c` web)을 `origin/main`에 push하고 myserver에 배포했다. 이전 이미지는 `localhost/my-bookmark_api:rollback-20261224-d9dfa4d` / `localhost/my-bookmark_web:rollback-20261224-d9dfa4d`로 보존했고, 되돌리는 명령은 2026-11-16 배포 항목에서 태그만 바꾸면 된다. 컨테이너와 함께 사라지는 Caddy 접속 로그는 `~/data/my-bookmark/logs/access-20261206-20261224.log`로 복사했다. 공개 smoke: 빌드 ID `2026-12-24T08:57:41.119Z`, `/api/health`·`/api/health/ready` 200, 무토큰 `/api/me` 401, `/`·`/login`·`/map` 200, 없는 asset 404, `/sw.js`·CSS `no-cache`, 격리 Chromium 390px에서 로그인 화면 이동·SW 활성화·콘솔 오류 0건. 로그인이 필요한 화면은 운영에서 열어 보지 않았다. | 매월 리마인더 수정이 API에 있어 web과 함께 배포했다. 교체 중 `podman stop`이 `conmon exited prematurely`를 내며 실패해 스크립트가 멈췄고, 접속이 약 3분 끊겼다(API 중단은 5초). 이 오류가 나도 컨테이너는 멈춘 상태였으므로, `podman inspect`의 `State.Running`이 `false`인지 확인하고 `podman rm`으로 이어 가면 된다. |
+| 2026-12-24 | 홈 필터(`categoryId`·`kind`·`q`)를 React state에서 URL 검색 파라미터로 옮기고, 종류와 카테고리 칩을 한 줄로 합쳤다. 북마크가 0개인 카테고리는 칩에서 뺀다. | 이미지 상세에 다녀오면 필터와 스크롤이 초기화됐고, 390px에서 검색·필터가 212px를 차지했다(변경 후 약 128px). |
+| 2026-12-24 | 화면 이동(HTML)도 서비스 워커가 `/` 셸로 저장하고 network-first로 받되, 3초 동안 답이 없으면 저장본으로 연다. `_authed` 레이아웃은 세션 확인을 기다리지 않는다. 연결 확인(`getMe`)은 8초에 끊고 화면 위에 안내를 띄운다. | 통신이 약하거나 집 서버가 멈추면 요청이 실패하지 않고 매달린다(Funnel로 공개돼 있어 VPN을 꺼도 접속은 된다). 프로덕션 빌드에서 서버를 멈추고 측정: 이전에는 12초 안에 화면이 뜨지 않았고, 이후에는 3.7초에 뜬다. |
+| 2026-12-24 | 지도의 화면 맞춤을 검색 바와 시트가 가리지 않는 영역 기준으로 바꿨다(`MapAdapter.fitTo`의 `padding`). | 모바일에서 게시물을 고르거나 "지도에서 보기"로 들어오면 핀이 전부 펼친 시트 뒤에 있었다. SDK `fitBounds`의 비대칭·큰 여백은 줌을 낮추면 함께 줄어 쓸 수 없음을 실제 SDK로 측정해, 줌 계산 + `panBy`로 처리했다. |
+| 2026-12-24 | 리마인더에 시간 변경을 붙였다(`PATCH /api/reminders/:id`). 시각이나 반복을 바꾸면 멈춰 둔 알림도 다시 켜고, 메모만 고치면 `note`만 보낸다. | 스펙(07-ui)과 API에는 있었지만 화면에 없어 지우고 다시 만들어야 했다. 저장 토스트가 울릴 시각을 알려 주므로 멈춘 채로 두면 틀린 안내가 된다. |
+| 2026-12-24 | API: 매월 알림의 날짜는 그대로 두고 시각만 바꾸면 기준일(`recurrence_day`)을 지킨다(`anchorDay`). | 31일 알림을 2월 28일 회차에 고치면 기준일이 28로 바뀌어 3월부터 계속 28일에 울렸다. 화면에 시간 변경이 생기면서 실제로 일어날 수 있게 됐다. |
+| 2026-12-24 | 북마크·리마인더 삭제 전에 `window.confirm`으로 묻는다. | 카드 메뉴의 "삭제"가 되돌릴 수 없이 바로 실행됐다. 이미지 상세·AI 재분류의 기존 확인 방식과 맞췄고, 실행 취소 UI는 만들지 않았다. |
+| 2026-12-24 | 보조 글자·링크·위험 색을 `text-secondary`·`text-link`·`text-danger` 토큰으로 모았다. | 다크 모드에서 보조 글자 3.5:1, 링크 2.5~3.2:1, placeholder 2.15:1로 AA(4.5:1)에 못 미쳤다. 토큰 값은 가장 불리한 배경에서도 4.7:1 이상이다. |
+| 2026-12-24 | Android 공유로 받은 링크는 `/?add=<url>`로 보내 추가 시트를 채운다. 공유 처리에 실패하면 텍스트 응답 대신 `/share-target` 안내 화면으로 보낸다. | manifest는 `url`·`text`를 받겠다고 선언했지만 SW는 이미지가 없으면 400 텍스트를 돌려줬다. 주소창이 없는 설치형 앱에서는 그 화면에서 나갈 수 없다. |
 | 2026-11-16 | API 운영 Dockerfile을 Go/libvips로 전환하고 Express 런타임은 제거했다. 기존 시드·임베딩/장소 백필은 `apps/api/scripts`의 별도 TypeScript 관리 도구로 유지한다. | 사용자 승인. 기존 Express와 Go의 격리 mock HTTP 대조 47건과 API key rate limit이 일치했고, Go API·이미지·분류·알림 회귀 테스트가 통과했다. 운영 설정을 이용한 Supabase JWKS·북마크 읽기·Storage 버킷·OpenRouter 키 GET은 모두 200이었다. 실제 이미지 업로드는 로컬 mock으로 HEIC 디코딩까지 확인했다. 실제 DB 쓰기, AI 추론, 네이버 요청, Web Push·Discord 발송은 실행하지 않았다. |
 | 2026-11-16 | 승인된 cutover commit `39a790f88240987615b0b45fb9aaeb307fec3f0b`를 `origin/main`에 push하고 운영 배포했다. 기존 이미지는 `localhost/my-bookmark_api:rollback-20261116-39a790f` / `localhost/my-bookmark_web:rollback-20261116-39a790f`로 보존. 공개 smoke: `/api/health`·`/api/health/ready` 200, 무토큰 `/api/me` 401, `/login`·`/map` HTML 200, 누락 asset 404, `/sw.js`·`/assets/app-styles.css` 200 `no-cache`; API `/usr/local/bin/my-bookmark-api`(healthy), web 정적 Caddy(healthy), 외부 Caddy/Tailscale healthy. `manage.sh deploy`는 새 이미지를 빌드했지만 기존 컨테이너를 남긴 채 exit 0이었다. `--force-recreate` 출력은 Podman dependency errors였고 provider는 `rm` 명령도 지원하지 않았다. Caddy→web→api 컨테이너를 각각 stop/rm한 뒤 `podman compose --env-file "$HOME/containers/my-bookmark/.env" -f "$HOME/containers/my-bookmark/compose.yaml" up -d api web caddy`로 재생성했다(Tailscale/Funnel 설정은 변경하지 않음). **Rollback 명령:** `podman tag localhost/my-bookmark_api:rollback-20261116-39a790f localhost/my-bookmark_api:latest`; `podman tag localhost/my-bookmark_web:rollback-20261116-39a790f localhost/my-bookmark_web:latest`; `podman stop my-bookmark_caddy_1 && podman rm my-bookmark_caddy_1 && podman stop my-bookmark_web_1 && podman rm my-bookmark_web_1 && podman stop my-bookmark_api_1 && podman rm my-bookmark_api_1`; `podman compose --env-file "$HOME/containers/my-bookmark/.env" -f "$HOME/containers/my-bookmark/compose.yaml" up -d api web caddy`. **단일 stats snapshot:** API/web 합계 predeploy 89.93 MB(52.66+37.27), postdeploy 85.15 MB(30.36+54.79); 서비스별 배분이 달라졌고 워밍업·부하도 달라 장기/구조적 메모리 감소로 해석하지 않는다. Chromium 브라우저 로그인/SW smoke는 실행하지 않았다(로컬 Chromium 미설치); 자격 증명·실데이터 쓰기는 사용하지 않았다. | 배포는 public HTTP 및 런타임까지 확인했다. |
 | 2026-11-16 | 모바일 "네이버지도" 버튼의 앱 링크를 `nmap://place?lat&lng&name`에서 검색 액션 `nmap://search?query=…&appname=…`으로 바꿨다. 검색어는 `장소 이름 + 주소의 시·군·구`(순수 함수 `extractCityDistrict`/`buildNaverSearchQuery`), 주소가 없으면 locality, 그것도 없으면 이름만이다. 앱 미설치 시 1.5초 뒤 웹 링크 폴백, 모바일+좌표 조건, 데스크톱 새 탭 동작은 그대로다(검색 액션은 좌표가 필요 없지만 범위를 넓히지 않아 조건은 유지). 일반구가 있는 시(수원시 영통구)는 두 단위를 함께 쓰고, 주소 토큰은 앞 3개만 본다. | 공식 URL Scheme 문서상 place 액션은 좌표에 마커만 표시해 가게 상세가 안 나왔고, 앱에서 직접 검색하면 가게 정보가 나온다(설계 세션 보고). 앱 동작은 실기기에서만 확인할 수 있어 단위 테스트로 URL 형태를 고정했다. |
@@ -160,7 +170,8 @@
 
 ## 알려진 이슈 / 기술 부채
 
-- **지도 SDK 실브라우저 미확인(2026-11-15)**: 네이버 지도 JS v3는 인증 키가 등록된 Web 서비스 URL에서만 인증된다. 에이전트 환경에서는 로그인 세션과 등록 URL이 없어 `/map`을 실제 브라우저로 열어 보지 못했다. 어댑터는 `@types/navermaps` 타입체크, 화면은 fake 어댑터 테스트로 검증했고, 지도 렌더·마커 클릭·`fitBounds`·인증 실패 안내는 사용자 확인이 필요하다.
+- (해소 2026-12-24) **지도 SDK 실브라우저 확인**: 인증 키는 `http://localhost:3000`에서 통과하고 다른 포트(4310·4320)에서는 실패한다. 프로덕션 빌드 + mock API로 지도 렌더, 마커 탭 선택, 지도 탭·드래그로 시트 접힘, 줌, 화면 맞춤(320·375·390·1280px)을 확인했다. 인증에 실패하면 SDK가 `naver.maps`를 `null`로 비워 이후 호출이 화면 전체를 죽이던 문제도 고쳤다(`naver-maps.ts`의 `authFailed`).
+- **콜드 로드 전송량(2026-12-24)**: 로그인한 `/`가 받는 JS 합계(지연 청크 포함)가 gzip 240.0KB → 246.1KB, CSS가 9.7KB → 10.6KB로 늘었다. CPU 4배 감속에서 첫 카드가 보이는 시점은 613~633ms → 620~653ms다. `HomePage`를 테스트용으로 export해 라우트 청크로 나뉘지 않는 점은 그대로다.
 - **초기 번들 예산**: 이번 변경으로 인증된 `/` 콜드 로드 JS가 gzip 기준 약 +1.0KB(entry +0.67KB, api-client +0.15KB, `_authed` route +0.19KB; 장소 칩·지도 nav·스키마) 늘었다. 지도 코드(SDK 어댑터·화면)는 `map` 청크(4.6KB gz)에만 있다. `/`는 이미 150.4KB 경계값이었으므로 150KB를 넘는 상태가 유지·소폭 악화됐다. `/login` 경로는 영향이 없다.
 - **IndexedDB 스냅샷은 세션 만료 시 남는다**: 명시적 로그아웃만 스냅샷을 지운다(기존 SW API 캐시와 동일한 정책). 세션 만료로 `/login`에 리다이렉트되면 다음 로그인 시 같은 사용자의 이전 스냅샷이 복원된다. 1인용 서비스라 허용.
 - **복원 데이터가 staleTime(30초) 안이면 refetch하지 않는다**: 직전에 받은 데이터라 의도된 동작. 오래된 스냅샷만 복원 직후 백그라운드 refetch된다.
@@ -253,6 +264,7 @@
 
 ## 사용자 확인 필요
 
+- **모바일 사용성 개선 실기기 확인(2026-12-24)**: 390px Chromium·WebKit과 mock API로 검증했고 실기기는 쓰지 않았다. iPhone 홈 화면 앱에서 (1) 추가·편집 시트에서 키보드가 떠도 저장 버튼이 보이는지, (2) `붙여넣기`가 권한 확인 뒤 URL을 채우는지, (3) 입력칸을 눌러도 화면이 확대되지 않는지, (4) 새 버전으로 한 번 연 뒤 비행기 모드에서 다시 열었을 때 저장된 목록과 연결 안내가 보이는지 확인한다. Android에서는 다른 앱의 링크 공유가 추가 시트로 들어오는지 확인한다(manifest가 그대로라 재설치는 필요 없고, 새 서비스 워커가 설치된 뒤부터 동작한다).
 - **북마크 장소·지도 배포·백필 기록(2026-11-15, 설계 세션)**: `1d499b4`까지 main에 병합·push하고 myserver에서 `~/containers/my-bookmark/manage.sh deploy`로 배포했다(health/readiness ok). 서버 `.env`에 네이버 키 3개, 서버 `compose.yaml` web build args에 `VITE_NAVER_MAP_CLIENT_ID`를 추가했다(수정 전 사본 `*.bak-20261115`). 첫 배포는 `bun.lock`의 `@types/navermaps`가 `apps/api` workspace 블록에 잘못 들어가 Docker(Bun 1.4.0)의 `--frozen-lockfile`에서 실패했고, `apps/web` 블록으로 옮겨 해결했다(로컬 Bun 1.4.4는 통과시켜 검증 루프로는 잡히지 않음). 백필은 11개 북마크·장소 69개(좌표 40, 해외 25, 미발견 4)까지 저장된 뒤 OpenRouter 402 `This request would exceed your available credits`로 나머지 354개가 실패했다. 같은 이유로 신규 북마크의 AI 분석도 크레딧 충전 전까지 실패한다. 충전 후 `bun run --filter @my-bookmark/api backfill:places`를 다시 실행한다. `app-auth-order.test.ts`의 share rate limit 테스트가 전체 실행에서 1회 401로 실패 후 재실행 통과(간헐 실패, 원인 미확인).
 - **북마크 장소·지도 사용자 액션(2026-11-15)**: (1) `bookmark_places` 마이그레이션(`20261115103015_bookmark_places.sql`)은 설계 세션이 원격에 적용했다. (2) 서버 `.env`에 `NAVER_SEARCH_CLIENT_ID`/`NAVER_SEARCH_CLIENT_SECRET`, web 빌드 환경에 `VITE_NAVER_MAP_CLIENT_ID`가 필요하다(docker는 `docker compose build web` 재빌드, Vercel은 Preview/Production 환경변수). 네이버 클라우드 플랫폼 콘솔 Maps Application의 Web 서비스 URL에 배포 도메인(개발은 `http://localhost`)을 등록해야 한다. (3) 기존 북마크 장소 채우기: `bun run --filter @my-bookmark/api backfill:places -- --dry-run` → `--limit 10` → 전체 → 필요 시 `--geocode-only`(자세한 내용은 `docs/05-ai.md`). 에이전트는 원격 DB에 쓰는 이 스크립트를 실행하지 않았다. (4) 배포 후 `/map`에서 마커 그룹 색·선택 강조·검색·네이버지도 열기(모바일 앱 전환 포함)와 카드의 장소 칩(국내 네이버/해외 구글 링크)을 확인한다. (5) 지오코더는 실제 키로 읽기 전용 호출 2건(존재하는 상호 → 서울 좌표 `resolved`, 없는 상호 → `not_found`)을 확인했다.
 - (해소 2026-07-12) 마이그레이션 0005~0008 원격 적용 완료(사용자 push). push 후 dev 스택에서 실계정 E2E(분류 성공, `ai_model` 기록, 이모지 카테고리 자동 생성, 요약/태그, usage 이벤트 적재, `GET /api/ai/account`)와 브라우저(편집 모달 실사용 모델 표시, 대시보드 계정 카드/모델별·일별/최근 이벤트, 설정 AI 카드) 검증 통과. 테스트 데이터는 삭제함.
