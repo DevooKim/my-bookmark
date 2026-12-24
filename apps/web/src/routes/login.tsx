@@ -60,13 +60,11 @@ function LoginPage() {
           <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-[1rem] bg-blue-600 text-white shadow-lg shadow-blue-500/20 dark:bg-blue-500">
             <Bookmark className="h-7 w-7" />
           </span>
-          <p className="mt-4 text-sm font-semibold text-blue-600 dark:text-blue-400">
-            My Bookmark
-          </p>
+          <p className="mt-4 text-sm font-semibold text-link">My Bookmark</p>
           <h1 className="mt-1 text-[1.75rem] font-bold tracking-[-0.03em]">
             다시 오신 것을 환영해요
           </h1>
-          <p className="mt-2 text-sm leading-6 text-zinc-500 dark:text-zinc-400">
+          <p className="mt-2 text-sm leading-6 text-secondary">
             나만의 라이브러리에 안전하게 로그인하세요.
           </p>
         </div>
@@ -104,7 +102,7 @@ function LoginPage() {
         ) : null}
 
         <button
-          className="btn-primary mt-6 w-full justify-center"
+          className="btn-primary mt-6 w-full"
           disabled={isSubmitting}
           type="submit"
         >

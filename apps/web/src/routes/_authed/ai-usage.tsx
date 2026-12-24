@@ -1,12 +1,14 @@
 import type { AiAnalyticsRow, AiUsageEvent } from "@my-bookmark/shared";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import {
   getAiAccountUsage,
   getAiAnalytics,
   getAiUsage,
 } from "../../lib/api-client";
+import { Chip } from "./-components/chip";
 
 export const Route = createFileRoute("/_authed/ai-usage")({
   component: AiUsagePage,
@@ -125,21 +127,18 @@ export function AiUsagePage() {
 
   return (
     <main className="page-stack">
-      <section className="page-header">
-        <div>
-          <p className="page-eyebrow">Insights</p>
-          <h1 className="page-title">AI 사용량</h1>
-          <p className="page-subtitle">
-            언제 어떤 모델로 분류했는지 확인합니다.
-          </p>
-        </div>
-      </section>
+      <div>
+        <Link
+          className="-ml-1 inline-flex min-h-11 items-center gap-1 pr-3 text-sm font-medium text-link"
+          to="/settings"
+        >
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> 설정
+        </Link>
+        <h1 className="page-title">AI 사용량</h1>
+      </div>
 
       {account ? (
-        <section
-          aria-label="계정 사용액"
-          className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
-        >
+        <section aria-label="계정 사용액" className="surface">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="font-bold">OpenRouter 계정 사용액</h2>
             {account.isFreeTier ? (
@@ -150,32 +149,32 @@ export function AiUsagePage() {
           </div>
           <dl className="mt-3 grid grid-cols-3 gap-3 text-center">
             <div>
-              <dt className="text-xs text-zinc-500">오늘</dt>
+              <dt className="text-xs text-secondary">오늘</dt>
               <dd className="mt-1 font-semibold">
                 {formatUsd(account.usageDaily)}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-zinc-500">이번 주</dt>
+              <dt className="text-xs text-secondary">이번 주</dt>
               <dd className="mt-1 font-semibold">
                 {formatUsd(account.usageWeekly)}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-zinc-500">이번 달</dt>
+              <dt className="text-xs text-secondary">이번 달</dt>
               <dd className="mt-1 font-semibold">
                 {formatUsd(account.usageMonthly)}
               </dd>
             </div>
           </dl>
           {account.limit !== null ? (
-            <p className="mt-3 text-xs text-zinc-500">
+            <p className="mt-3 text-xs text-secondary">
               한도 {formatUsd(account.limit)} 중 잔여{" "}
               {formatUsd(account.limitRemaining ?? 0)}
             </p>
           ) : null}
           <a
-            className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-blue-600"
+            className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-link"
             href="https://openrouter.ai/activity"
             rel="noreferrer"
             target="_blank"
@@ -187,33 +186,29 @@ export function AiUsagePage() {
 
       <div className="flex gap-2">
         {dayOptions.map((option) => (
-          <button
-            className={days === option ? "chip-active" : "chip"}
+          <Chip
+            active={days === option}
             key={option}
             onClick={() => setDays(option)}
-            type="button"
           >
             {option}일
-          </button>
+          </Chip>
         ))}
       </div>
 
       {analytics.models.length > 0 ? (
-        <section
-          aria-label="모델별 비용"
-          className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
-        >
+        <section aria-label="모델별 비용" className="surface">
           <h2 className="font-bold">모델별 비용·토큰 (OpenRouter)</h2>
           <ul className="mt-3 space-y-3">
             {analytics.models.map((model) => (
               <li key={model.model}>
-                <div className="flex items-baseline justify-between gap-2 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
                   <span className="min-w-0 truncate font-medium">
                     {modelLabel(model.model)}
                   </span>
-                  <span className="shrink-0 text-xs text-zinc-500">
+                  <span className="text-xs tabular-nums text-secondary">
                     {formatUsd(model.usage)} · {model.tokens.toLocaleString()}{" "}
-                    tokens · {model.requests.toLocaleString()}회
+                    토큰 · {model.requests.toLocaleString()}회
                   </span>
                 </div>
                 <div className="mt-1 h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
@@ -228,7 +223,7 @@ export function AiUsagePage() {
           <ul className="mt-4 space-y-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
             {analytics.dailyCost.map((day) => (
               <li className="flex items-center gap-3 text-sm" key={day.date}>
-                <span className="w-24 shrink-0 text-zinc-500">{day.date}</span>
+                <span className="w-24 shrink-0 text-secondary">{day.date}</span>
                 <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                   <div
                     className="h-full rounded-full bg-violet-500"
@@ -237,7 +232,7 @@ export function AiUsagePage() {
                     }}
                   />
                 </div>
-                <span className="w-20 shrink-0 text-right text-xs text-zinc-500">
+                <span className="w-20 shrink-0 text-right text-xs text-secondary">
                   {formatUsd(day.usage)}
                 </span>
               </li>
@@ -246,13 +241,10 @@ export function AiUsagePage() {
         </section>
       ) : null}
 
-      <section
-        aria-label="모델별 사용량"
-        className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
-      >
+      <section aria-label="모델별 사용량" className="surface">
         <h2 className="font-bold">모델별 호출</h2>
         {totals.length === 0 ? (
-          <p className="mt-3 text-sm text-zinc-500">
+          <p className="mt-3 text-sm text-secondary">
             아직 기록된 사용량이 없어요.
           </p>
         ) : (
@@ -261,11 +253,11 @@ export function AiUsagePage() {
               const sum = total.success + total.failed;
               return (
                 <li key={total.model}>
-                  <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
                     <span className="font-medium">
                       {modelLabel(total.model)}
                     </span>
-                    <span className="text-xs text-zinc-500">
+                    <span className="text-xs text-secondary">
                       성공 {total.success} · 실패 {total.failed}
                     </span>
                   </div>
@@ -282,41 +274,44 @@ export function AiUsagePage() {
         )}
       </section>
 
-      <section
-        aria-label="일별 사용량"
-        className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
-      >
+      <section aria-label="일별 사용량" className="surface">
         <h2 className="font-bold">일별 호출</h2>
         <ul className="mt-3 space-y-2">
           {daily.map((day) => (
             <li className="flex items-center gap-3 text-sm" key={day.date}>
-              <span className="w-24 shrink-0 text-zinc-500">{day.date}</span>
+              <span className="w-24 shrink-0 text-secondary">{day.date}</span>
               <div className="h-2 flex-1 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
                 <div
                   className="h-full rounded-full bg-blue-500"
                   style={{ width: `${(day.count / maxDaily) * 100}%` }}
                 />
               </div>
-              <span className="w-8 text-right text-zinc-500">{day.count}</span>
+              <span className="w-8 text-right text-secondary">{day.count}</span>
             </li>
           ))}
         </ul>
       </section>
 
-      <section
-        aria-label="최근 이벤트"
-        className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
-      >
+      <section aria-label="최근 이벤트" className="surface">
         <h2 className="font-bold">최근 이벤트</h2>
         <ul className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800">
           {events.slice(0, 20).map((event) => (
-            <li className="flex items-center gap-3 py-2 text-sm" key={event.id}>
-              <span className="w-40 shrink-0 text-xs text-zinc-500">
-                {new Date(event.createdAt).toLocaleString()}
-              </span>
-              <span className="min-w-0 flex-1 truncate">
-                {modelLabel(event.model)}
-              </span>
+            <li
+              className="flex items-center gap-2 py-2.5 text-sm"
+              key={event.id}
+            >
+              <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                <p className="truncate sm:order-1">{modelLabel(event.model)}</p>
+                <p className="text-xs tabular-nums text-secondary sm:w-32 sm:shrink-0">
+                  {new Date(event.createdAt).toLocaleString("ko-KR", {
+                    month: "long",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hourCycle: "h23",
+                  })}
+                </p>
+              </div>
               {event.isByok === null ? null : (
                 <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {event.isByok ? "BYOK" : "크레딧"}

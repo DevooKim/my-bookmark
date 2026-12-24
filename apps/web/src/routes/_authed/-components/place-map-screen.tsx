@@ -1,14 +1,5 @@
 import type { BookmarkPlace, PlaceGroup } from "@my-bookmark/shared";
-import {
-  ChevronUp,
-  Eye,
-  EyeOff,
-  MapPin,
-  Minus,
-  Plus,
-  Search,
-  X,
-} from "lucide-react";
+import { ChevronUp, Eye, EyeOff, MapPin, Minus, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   groupColor,
@@ -32,13 +23,22 @@ import {
   saveOnlySelected,
 } from "../../../lib/map-visibility";
 import { filterPlaceGroups } from "../../../lib/place-search";
-import { MOBILE_MAP_QUERY, useMediaQuery } from "../../../lib/use-media-query";
+import { MOBILE_QUERY, useMediaQuery } from "../../../lib/use-media-query";
+import { SearchField } from "./search-field";
 
 const SEARCH_DEBOUNCE_MS = 200;
+// 모바일에서 지도를 덮는 검색 바의 아래 끝과 접힌 시트의 높이. styles.css의 .map-search-bar,
+// --sheet-peek과 맞춘다.
+const SEARCH_BAR_BOTTOM_PX = 84;
+const SHEET_PEEK_PX = 72;
+// 강조된 마커(지름 35px)가 가장자리에서 잘리지 않을 여유
+const MARKER_CLEARANCE_PX = 20;
 
 export interface PlaceMapScreenProps {
   groups: PlaceGroup[];
   isLoading: boolean;
+  // 이미 있는 목록을 뒤에서 새로 받는 중일 때도 true
+  isFetching: boolean;
   hasError: boolean;
   // URL의 q 검색 파라미터(적용된 검색어)
   query: string;
@@ -52,6 +52,7 @@ export interface PlaceMapScreenProps {
 export function PlaceMapScreen({
   groups,
   isLoading,
+  isFetching,
   hasError,
   query,
   onQueryChange,
@@ -73,7 +74,7 @@ export function PlaceMapScreen({
   );
   // '선택한 게시물만 보기'. 기기별 편의 설정이라 마운트 후 localStorage에서 불러온다.
   const [onlySelected, setOnlySelected] = useState(false);
-  const isMobile = useMediaQuery(MOBILE_MAP_QUERY);
+  const isMobile = useMediaQuery(MOBILE_QUERY);
   // 모바일 하단 시트. 선택·검색어가 이미 있으면 목록부터 펼쳐 연다.
   const [sheetState, setSheetState] = useState<SheetState>(
     initialBookmarkId || query.trim().length > 0 ? "expanded" : "collapsed",
@@ -87,6 +88,7 @@ export function PlaceMapScreen({
     canZoomOut: true,
   });
   const containerRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
 
   // 그룹 색은 검색 전후로 바뀌지 않도록 전체 목록 기준 순서로 고정한다.
   const colorIndex = useMemo(
@@ -156,12 +158,13 @@ export function PlaceMapScreen({
     return () => window.clearTimeout(timer);
   }, [input, query, onQueryChange]);
 
-  // 선택된 게시물이 결과에서 빠지면 선택을 해제한다(데이터 로딩 중에는 유지).
+  // 선택된 게시물이 결과에서 빠지면 선택을 해제한다. 받는 중에는 유지한다: 방금 분석된
+  // 게시물의 "지도에서 보기"로 들어오면 아직 이전 목록이라 그 게시물이 없다.
   useEffect(() => {
-    if (selectedId && !isLoading && !selected) {
+    if (selectedId && !isLoading && !isFetching && !selected) {
       selectGroup(null);
     }
-  }, [selectedId, isLoading, selected, selectGroup]);
+  }, [selectedId, isLoading, isFetching, selected, selectGroup]);
 
   // 숨긴 게시물을 선택하면 자동으로 다시 표시한다(마커 계산은 이미 선택을 우선한다).
   useEffect(() => {
@@ -194,10 +197,13 @@ export function PlaceMapScreen({
         setSheetState("collapsed");
       }
     },
-    failAuth: () =>
+    // SDK가 더는 동작하지 않으므로 어댑터를 떼어 낸다(목록은 그대로 쓴다).
+    failAuth: () => {
+      setAdapter(null);
       setMapError(
         "네이버 지도 인증에 실패했어요. 인증 키와 서비스 URL 등록을 확인해 주세요.",
-      ),
+      );
+    },
   };
 
   useEffect(() => {
@@ -290,6 +296,7 @@ export function PlaceMapScreen({
   }, [adapter, markers]);
 
   // 선택이 있으면 그 그룹, 없으면 숨기지 않은 현재 결과 전체가 보이도록 맞춘다.
+  // 모바일에서는 검색 바와 시트에 가리지 않는 영역에 맞춘다.
   // 호버는 좌표 계산에 들어가지 않으므로 지도가 움직이지 않는다.
   const fitPoints = useMemo(
     () => computeFitPoints({ results, selectedId, hiddenIds, hiddenPlaceIds }),
@@ -300,10 +307,22 @@ export function PlaceMapScreen({
     .join("|");
   // biome-ignore lint/correctness/useExhaustiveDependencies: fitKey가 fitPoints의 값 동일성을 대표한다.
   useEffect(() => {
-    if (adapter && fitPoints.length > 0) {
-      adapter.fitTo(fitPoints);
+    if (!adapter || fitPoints.length === 0) {
+      return;
     }
-  }, [adapter, fitKey]);
+    if (!isMobile) {
+      adapter.fitTo(fitPoints);
+      return;
+    }
+    const covered =
+      sheetState === "expanded"
+        ? (sheetRef.current?.offsetHeight ?? 0)
+        : SHEET_PEEK_PX;
+    adapter.fitTo(fitPoints, {
+      top: SEARCH_BAR_BOTTOM_PX + MARKER_CLEARANCE_PX,
+      bottom: covered + MARKER_CLEARANCE_PX,
+    });
+  }, [adapter, fitKey, selectedId]);
 
   const searching = query.trim().length > 0;
   const hiddenInResults = results
@@ -317,15 +336,14 @@ export function PlaceMapScreen({
   const hiddenCount = hiddenInResults.length + hiddenPlacesInResults.length;
 
   const expanded = !isMobile || sheetState === "expanded";
-  const sheetSummaryText = sheetSummary({
-    selectedTitle: selected?.group.bookmark.title ?? null,
-    groupCount: results.length,
-  });
-  const clearInput = () => {
-    setInput("");
-    setSheetState("expanded");
-  };
-
+  // 펼친 목록은 맨 위에 게시물 제목이 있으므로 손잡이 줄에서 되풀이하지 않는다.
+  const sheetSummaryText =
+    selected && expanded
+      ? `장소 ${selected.places.length}곳`
+      : sheetSummary({
+          selectedTitle: selected?.group.bookmark.title ?? null,
+          groupCount: results.length,
+        });
   return (
     // 모바일: 지도가 화면을 채우고(하단 탭 바 위까지) 목록은 그 위에 겹치는 하단 시트다.
     // 데스크톱(sm 이상): 기존처럼 좌측 패널 + 지도.
@@ -345,33 +363,16 @@ export function PlaceMapScreen({
         ) : null}
         {isMobile ? (
           // 지도 위에 떠 있는 둥근 검색 바. 줌 버튼(우측, 검색 바 아래)·하단 로고/저작권과 겹치지 않는다.
-          <div className="map-search-bar glass-surface">
-            <Search
-              aria-hidden="true"
-              className="h-4 w-4 shrink-0 text-zinc-400"
-            />
-            <input
-              aria-label="지도 검색"
-              className="map-search-input w-full bg-transparent text-base outline-none placeholder:text-zinc-400"
-              onChange={(event) => {
-                setInput(event.target.value);
-                setSheetState("expanded");
-              }}
-              placeholder="게시글, 장소, 지역 검색"
-              type="search"
-              value={input}
-            />
-            {input.length > 0 ? (
-              <button
-                aria-label="검색어 지우기"
-                className="icon-button -mr-2 shrink-0"
-                onClick={clearInput}
-                type="button"
-              >
-                <X aria-hidden="true" className="h-4 w-4" />
-              </button>
-            ) : null}
-          </div>
+          <SearchField
+            className="map-search-bar glass-surface"
+            label="지도 검색"
+            onChange={(value) => {
+              setInput(value);
+              setSheetState("expanded");
+            }}
+            placeholder="게시글, 장소, 지역 검색"
+            value={input}
+          />
         ) : null}
         {adapter && !mapError ? (
           // 우하단 네이버 로고·저작권과 겹치지 않도록 위로 띄운다(모바일은 검색 바 아래 우측).
@@ -398,7 +399,7 @@ export function PlaceMapScreen({
         ) : null}
         {!createAdapter || mapError ? (
           <p
-            className="absolute inset-0 z-10 flex items-center justify-center bg-zinc-100 px-6 text-center text-sm text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400"
+            className="absolute inset-0 z-10 flex items-center justify-center bg-zinc-100 px-6 text-center text-sm text-secondary dark:bg-zinc-900"
             role="status"
           >
             {mapError ??
@@ -413,6 +414,7 @@ export function PlaceMapScreen({
           isMobile ? "glass-surface" : "surface"
         }`}
         data-state={isMobile ? sheetState : "static"}
+        ref={sheetRef}
       >
         {isMobile ? (
           <SheetHandle
@@ -427,36 +429,28 @@ export function PlaceMapScreen({
           inert={!expanded}
         >
           {isMobile ? null : (
-            <label className="search-field">
-              <Search
-                aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-zinc-400"
-              />
-              <input
-                aria-label="지도 검색"
-                className="w-full bg-transparent text-sm outline-none placeholder:text-zinc-400"
-                onChange={(event) => setInput(event.target.value)}
-                placeholder="게시글, 장소, 지역 검색"
-                type="search"
-                value={input}
-              />
-            </label>
+            <SearchField
+              label="지도 검색"
+              onChange={setInput}
+              placeholder="게시글, 장소, 지역 검색"
+              value={input}
+            />
           )}
 
           {isLoading ? (
-            <p className="text-sm text-zinc-500" role="status">
+            <p className="text-sm text-secondary" role="status">
               장소를 불러오는 중…
             </p>
           ) : hasError ? (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="text-sm text-danger" role="alert">
               장소를 불러오지 못했어요.
             </p>
           ) : groups.length === 0 ? (
-            <p className="text-sm text-zinc-500">
+            <p className="text-sm text-secondary">
               지도에 표시할 장소가 없습니다
             </p>
           ) : results.length === 0 ? (
-            <p className="text-sm text-zinc-500">검색 결과가 없습니다</p>
+            <p className="text-sm text-secondary">검색 결과가 없습니다</p>
           ) : selected ? (
             <SelectedGroup
               color={groupColor(
@@ -556,14 +550,14 @@ export function PlaceMapScreen({
                           <span className="block truncate text-sm font-medium">
                             {group.bookmark.title}
                           </span>
-                          <span className="block text-xs text-zinc-500">
+                          <span className="block text-xs text-secondary">
                             장소 {group.places.length}곳
                             {hiddenPlaceCount > 0
                               ? ` (${hiddenPlaceCount}곳 숨김)`
                               : ""}
                           </span>
                           {searching && !titleMatched ? (
-                            <span className="mt-0.5 block text-xs text-zinc-600 dark:text-zinc-300">
+                            <span className="mt-0.5 block text-xs text-secondary">
                               {places
                                 .map((place) =>
                                   [place.name, place.locality]
@@ -690,10 +684,10 @@ function SelectedGroup({
   const { bookmark } = group;
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         <span
           aria-hidden="true"
-          className="mt-1.5 h-3 w-3 shrink-0 rounded-full"
+          className="h-3 w-3 shrink-0 rounded-full"
           style={{ background: color }}
         />
         <a
@@ -767,7 +761,7 @@ function SelectedGroup({
                 <span className="min-w-0">
                   <span className="block truncate text-sm">{place.name}</span>
                   {place.locality || place.address ? (
-                    <span className="block truncate text-xs text-zinc-500">
+                    <span className="line-clamp-2 text-xs text-secondary">
                       {[place.locality, place.address]
                         .filter(Boolean)
                         .join(" · ")}
@@ -794,7 +788,7 @@ function SelectedGroup({
               </button>
               <button
                 aria-label={`${place.name} 네이버지도에서 열기`}
-                className="btn-secondary shrink-0 gap-1 px-2 text-xs"
+                className="btn-secondary shrink-0 gap-1! px-2.5! text-xs!"
                 onClick={() => onOpenNaverMap(place)}
                 type="button"
               >

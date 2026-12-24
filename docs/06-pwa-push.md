@@ -65,14 +65,20 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 // 3) 가벼운 런타임 캐시 (08-performance의 전략 준수)
+//    - 화면 이동(HTML): network-first, 3초 동안 답이 없거나 실패하면 저장된 셸로 연다
 //    - 정적 자산(/assets/*): cache-first
 //    - GET /api/bookmarks, /api/categories: network-first (오프라인 읽기용)
 //    - 그 외: 네트워크 직행
+
+// 4) 공유 받기 (POST /share-target)
+//    - 이미지: IndexedDB에 담고 /share-target?id=…로 303
+//    - 링크(url·text·title 중 첫 URL): /?add=<url>로 303 → 추가 시트가 채워진 채 열린다
+//    - 둘 다 없거나 실패: /share-target 안내 화면으로 303
 ```
 
 - `push` 핸들러에서 `showNotification`을 **반드시 호출**한다 — iOS/크롬 모두 푸시를 받고 알림을 안 띄우면 이후 구독이 불이익을 받는다.
 - SW 업데이트: `skipWaiting` + `clients.claim`으로 단순하게. (1인 서비스 — 정교한 업데이트 UX 불필요)
-- 새 버전 알림: 빌드마다 `__BUILD_ID__`와 같은 값을 `/version.json`(`no-cache`)으로 내보낸다. 실행 중인 앱은 시작 시·포그라운드 복귀 시·30분마다 이 파일을 `no-store`로 읽어 값이 다르면 `새로고침` 버튼이 있는 고정 토스트를 띄운다(`apps/web/src/lib/app-update.ts`). `sw.js` 바이트는 SW 소스가 바뀔 때만 달라지므로 SW 업데이트 이벤트를 버전 신호로 쓰지 않는다. HTML 내비게이션은 SW가 캐시하지 않아 새로고침만으로 새 번들을 받는다.
+- 새 버전 알림: 빌드마다 `__BUILD_ID__`와 같은 값을 `/version.json`(`no-cache`)으로 내보낸다. 실행 중인 앱은 시작 시·포그라운드 복귀 시·30분마다 이 파일을 `no-store`로 읽어 값이 다르면 `새로고침` 버튼이 있는 고정 토스트를 띄운다(`apps/web/src/lib/app-update.ts`). `sw.js` 바이트는 SW 소스가 바뀔 때만 달라지므로 SW 업데이트 이벤트를 버전 신호로 쓰지 않는다. HTML 내비게이션은 network-first라 서버에 닿는 한 새로고침만으로 새 번들을 받는다. 저장된 셸로 열렸다면 다음 버전 확인에서 토스트가 뜬다.
 
 ## Manifest (apps/web/public/manifest.webmanifest)
 

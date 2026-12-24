@@ -8,6 +8,7 @@ import {
 import { lazy, Suspense, useEffect, useState } from "react";
 import { showAppUpdateToast, watchForAppUpdate } from "../lib/app-update";
 import { registerServiceWorker } from "../lib/service-worker";
+import { applyTheme } from "../lib/theme";
 import appCss from "../styles.css?url";
 
 // sonner stays out of the entry chunk; toasts only fire after interaction.
@@ -34,6 +35,7 @@ export const Route = createRootRoute({
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/icons/icon-192.png" },
     ],
+    scripts: [{ children: `(${applyTheme})()` }],
   }),
   component: App,
   shellComponent: RootDocument,
@@ -61,22 +63,11 @@ function App() {
   useEffect(() => {
     void registerServiceWorker();
 
-    const stored = localStorage.getItem("theme");
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)",
-    ).matches;
-    document.documentElement.classList.toggle(
-      "dark",
-      stored === "dark" || (!stored && prefersDark),
-    );
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute(
-        "content",
-        document.documentElement.classList.contains("dark")
-          ? "#000000"
-          : "#f2f2f7",
-      );
+    applyTheme();
+    // 앱을 켜 둔 채 해가 져서 시스템 테마가 바뀌어도 따라간다.
+    const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+    systemTheme.addEventListener("change", applyTheme);
+    return () => systemTheme.removeEventListener("change", applyTheme);
   }, []);
 
   return (
@@ -91,7 +82,8 @@ function App() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko">
+    // 인라인 스크립트가 하이드레이션 전에 dark 클래스를 붙인다.
+    <html lang="ko" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

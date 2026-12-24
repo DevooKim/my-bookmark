@@ -53,6 +53,7 @@ function MapPage() {
         groups={placesQuery.data?.items ?? []}
         hasError={placesQuery.isError}
         initialBookmarkId={bookmark}
+        isFetching={placesQuery.isFetching}
         isLoading={placesQuery.isPending}
         onOpenNaverMap={(place) => openNaverMap(place, browserNaverMapEnv())}
         onQueryChange={handleQueryChange}

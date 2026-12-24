@@ -24,5 +24,5 @@ export function useMediaQuery(query: string): boolean {
   return value;
 }
 
-// Tailwind의 sm(40rem) 미만. Tailwind와 같은 rem 단위라 브라우저 글꼴 크기를 바꿔도 CSS와 어긋나지 않는다. 지도 화면이 하단 시트 레이아웃으로 바뀌는 지점이다.
-export const MOBILE_MAP_QUERY = "(width < 40rem)";
+// Tailwind의 sm(40rem) 미만. Tailwind와 같은 rem 단위라 브라우저 글꼴 크기를 바꿔도 CSS와 어긋나지 않는다. 지도 화면과 대화상자·카드 메뉴가 하단 시트로 바뀌는 지점이다.
+export const MOBILE_QUERY = "(width < 40rem)";

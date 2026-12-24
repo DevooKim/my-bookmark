@@ -1,15 +1,7 @@
 import type { CategoryWithCount } from "@my-bookmark/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  Bell,
-  ChevronRight,
-  Copy,
-  KeyRound,
-  LogOut,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ChevronRight, Copy, LogOut, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -26,12 +18,15 @@ import {
   testAiConnection,
   updateCategory,
 } from "../../lib/api-client";
+import { formatElapsed } from "../../lib/datetime";
 import { performLogout } from "../../lib/logout";
 import {
   disablePushNotifications,
   enablePushNotifications,
   getPushSupportStatus,
 } from "../../lib/push";
+import { applyTheme } from "../../lib/theme";
+import { Chip } from "./-components/chip";
 import { SortableList, SortableRow } from "./-components/sortable-list";
 
 export const Route = createFileRoute("/_authed/settings")({
@@ -41,15 +36,7 @@ export const Route = createFileRoute("/_authed/settings")({
 function SettingsPage() {
   return (
     <main className="settings-page page-stack">
-      <section className="settings-header page-header">
-        <div>
-          <p className="page-eyebrow">Preferences</p>
-          <h1 className="page-title">설정</h1>
-          <p className="page-subtitle">
-            알림, 분류, 연결과 화면 표시를 내 방식에 맞춥니다.
-          </p>
-        </div>
-      </section>
+      <h1 className="page-title">설정</h1>
       <NotificationSection />
       <CategorySection />
       <ApiKeySection />
@@ -64,13 +51,13 @@ export function LogoutSection() {
   const queryClient = useQueryClient();
 
   return (
-    <section className="p-5">
+    <section>
       <h2 className="font-bold">계정</h2>
-      <p className="mt-1 text-sm text-zinc-500">
+      <p className="mt-1 text-sm text-secondary">
         이 기기에서 계정 연결을 종료합니다.
       </p>
       <button
-        className="btn-secondary mt-4 text-red-600 dark:text-red-400"
+        className="btn-secondary mt-4 text-danger"
         onClick={() => void performLogout(queryClient)}
         type="button"
       >
@@ -120,19 +107,14 @@ function NotificationSection() {
   });
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-bold">알림</h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            리마인더 시간에 Web Push 알림을 받습니다. iPhone은 홈 화면에 추가한
-            PWA에서만 동작합니다.
-          </p>
-        </div>
-        <Bell className="h-5 w-5 text-zinc-400" />
-      </div>
+    <section>
+      <h2 className="font-bold">알림</h2>
+      <p className="mt-1 text-sm text-secondary">
+        리마인더 시간에 Web Push 알림을 받습니다. iPhone은 홈 화면에 추가한
+        PWA에서만 동작합니다.
+      </p>
       {support.ok ? null : (
-        <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+        <p className="notice mt-4">
           {support.reason === "ios-not-installed"
             ? "iOS에서는 홈 화면에 추가한 뒤 앱 아이콘으로 열어야 알림을 켤 수 있어요."
             : support.reason === "missing-key"
@@ -169,7 +151,7 @@ function NotificationSection() {
           테스트 알림 보내기
         </button>
       </div>
-      <p className="mt-3 text-xs text-zinc-500">
+      <p className="mt-3 text-xs text-secondary">
         현재 구독 {statusQuery.data?.subscriptionCount ?? 0}개
       </p>
     </section>
@@ -229,10 +211,10 @@ export function CategorySection() {
   const items = categoriesQuery.data?.items ?? [];
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+    <section>
       <h2 className="font-bold">카테고리 관리</h2>
       <form
-        className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]"
+        className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           createMutation.mutate({ name });
@@ -246,7 +228,7 @@ export function CategorySection() {
           value={name}
         />
         <button
-          className="btn-primary justify-center"
+          className="btn-primary"
           disabled={createMutation.isPending}
           type="submit"
         >
@@ -302,16 +284,17 @@ function CategoryRow({
     >
       <input
         className="input min-w-0"
+        enterKeyHint="done"
         onBlur={() => name !== category.name && onUpdate({ name })}
         onChange={(e) => setName(e.target.value)}
         value={name}
       />
-      <span className="shrink-0 text-sm text-zinc-500">
+      <span className="shrink-0 text-sm tabular-nums text-secondary">
         {category.bookmarkCount ?? 0}개
       </span>
       <button
         aria-label="카테고리 삭제"
-        className="icon-button shrink-0 text-red-600"
+        className="icon-button shrink-0"
         onClick={onDelete}
         type="button"
       >
@@ -370,20 +353,15 @@ function ApiKeySection() {
   });
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-bold">API 키</h2>
-          <p className="mt-1 text-sm text-zinc-500">
-            iOS 단축어에서 북마크를 저장할 때 사용합니다. 원문 키는 발급 직후 한
-            번만 표시됩니다.
-          </p>
-        </div>
-        <KeyRound className="h-5 w-5 text-zinc-400" />
-      </div>
+    <section>
+      <h2 className="font-bold">API 키</h2>
+      <p className="mt-1 text-sm text-secondary">
+        iOS 단축어에서 북마크를 저장할 때 사용합니다. 원문 키는 발급 직후 한
+        번만 표시됩니다.
+      </p>
 
       <form
-        className="mt-4 grid gap-2 sm:grid-cols-[1fr_auto]"
+        className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           createMutation.mutate({ name });
@@ -397,7 +375,7 @@ function ApiKeySection() {
           value={name}
         />
         <button
-          className="btn-primary justify-center"
+          className="btn-primary"
           disabled={createMutation.isPending}
           type="submit"
         >
@@ -436,24 +414,19 @@ function ApiKeySection() {
 
       <div className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-800">
         {apiKeysQuery.data?.items.map((apiKey) => (
-          <div
-            className="grid gap-2 py-3 sm:grid-cols-[1fr_120px_170px_auto] sm:items-center"
-            key={apiKey.id}
-          >
-            <div>
-              <p className="font-medium">{apiKey.name}</p>
-              <p className="text-xs text-zinc-500">
-                prefix: {apiKey.keyPrefix}
+          <div className="flex items-center gap-3 py-3" key={apiKey.id}>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">{apiKey.name}</p>
+              <p className="mt-0.5 text-xs text-secondary">
+                {apiKey.keyPrefix}… ·{" "}
+                {apiKey.lastUsedAt
+                  ? `${formatElapsed(new Date(apiKey.lastUsedAt))} 사용`
+                  : "사용한 적 없음"}{" "}
+                · {formatElapsed(new Date(apiKey.createdAt))} 발급
               </p>
             </div>
-            <span className="text-sm text-zinc-500">
-              {apiKey.lastUsedAt ? "사용됨" : "미사용"}
-            </span>
-            <span className="text-xs text-zinc-500">
-              {new Date(apiKey.createdAt).toLocaleString()}
-            </span>
             <button
-              className="btn-secondary justify-center text-red-600"
+              className="btn-secondary shrink-0 text-danger"
               onClick={() => {
                 if (window.confirm("이 API 키를 회수할까요?")) {
                   revokeMutation.mutate(apiKey.id);
@@ -466,7 +439,7 @@ function ApiKeySection() {
           </div>
         ))}
         {apiKeysQuery.data?.items.length === 0 ? (
-          <p className="py-4 text-sm text-zinc-500">
+          <p className="py-4 text-sm text-secondary">
             발급된 API 키가 없습니다.
           </p>
         ) : null}
@@ -487,22 +460,20 @@ export function AiSection() {
   });
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+    <section>
       <h2 className="font-bold">AI 분류</h2>
-      <p className="mt-1 text-sm text-zinc-500">
+      <p className="mt-1 text-sm text-secondary">
         분류 모델과 폴백 순서는 서버 환경변수 OPEN_ROUTER_MODELS로 관리합니다.
       </p>
       {aiQuery.isError ? (
-        <p className="mt-3 text-sm text-red-600">
-          AI 설정을 불러오지 못했어요.
-        </p>
+        <p className="mt-3 text-sm text-danger">AI 설정을 불러오지 못했어요.</p>
       ) : null}
       <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
         <div>
           <p className="text-sm font-medium">
             {aiQuery.data?.preset ?? "@preset/my-bookmark"}
           </p>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-secondary">
             {aiQuery.data?.enabled
               ? "서버에 OpenRouter 키가 설정되어 있어요"
               : "서버 env에 OPEN_ROUTER_API_KEY가 필요해요"}
@@ -511,8 +482,8 @@ export function AiSection() {
         <span
           className={
             aiQuery.data?.enabled
-              ? "text-xs text-green-600"
-              : "text-xs text-red-600"
+              ? "text-xs font-medium text-green-700 dark:text-green-400"
+              : "text-xs font-medium text-danger"
           }
         >
           {aiQuery.data?.enabled ? "활성" : "비활성"}
@@ -528,7 +499,7 @@ export function AiSection() {
           {testMutation.isPending ? "확인 중…" : "연결 테스트"}
         </button>
         <Link
-          className="inline-flex items-center gap-1 text-sm font-medium text-blue-600"
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-link"
           to="/ai-usage"
         >
           사용량 대시보드 <ChevronRight className="h-4 w-4" />
@@ -537,6 +508,12 @@ export function AiSection() {
     </section>
   );
 }
+
+const THEMES = [
+  { value: "system", label: "시스템" },
+  { value: "light", label: "라이트" },
+  { value: "dark", label: "다크" },
+] as const;
 
 function ThemeSection() {
   const [theme, setTheme] = useState("system");
@@ -550,35 +527,20 @@ function ThemeSection() {
     } else {
       localStorage.setItem("theme", next);
     }
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)",
-    ).matches;
-    document.documentElement.classList.toggle(
-      "dark",
-      next === "dark" || (next === "system" && prefersDark),
-    );
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute(
-        "content",
-        document.documentElement.classList.contains("dark")
-          ? "#000000"
-          : "#f2f2f7",
-      );
+    applyTheme();
   }
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+    <section>
       <h2 className="font-bold">테마</h2>
       <div className="mt-3 flex gap-2">
-        {["system", "light", "dark"].map((item) => (
-          <button
-            className={theme === item ? "chip-active" : "chip"}
-            key={item}
-            onClick={() => apply(item)}
-            type="button"
+        {THEMES.map(({ value, label }) => (
+          <Chip
+            active={theme === value}
+            key={value}
+            onClick={() => apply(value)}
           >
-            {item}
-          </button>
+            {label}
+          </Chip>
         ))}
       </div>
     </section>

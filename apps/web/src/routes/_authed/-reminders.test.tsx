@@ -16,6 +16,10 @@ import {
 } from "../../lib/api-client";
 import { RemindersPage } from "./reminders";
 
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: (await import("../../__tests__/support/router-link")).RouterLink,
+}));
 vi.mock("../../lib/api-client", () => ({
   cancelReminder: vi.fn(),
   getPushStatus: vi.fn(),
@@ -83,6 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("RemindersPage", () => {
@@ -91,7 +96,7 @@ describe("RemindersPage", () => {
     const title = await screen.findByRole("link", { name: "지난 링크" });
     const article = title.closest("article");
     expect(article?.querySelector("[data-reminder-date]")?.className).toContain(
-      "text-red-600",
+      "text-danger",
     );
     expect(
       screen.getByRole("button", { name: "지난 링크 다시 알림" }),
@@ -103,7 +108,7 @@ describe("RemindersPage", () => {
     renderPage();
 
     expect(await screen.findByText("매일")).toBeTruthy();
-    expect(screen.getByText("비활성")).toBeTruthy();
+    expect(screen.getByText("멈춤")).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "반복 링크 리마인더 활성화" }),
     );
@@ -116,16 +121,75 @@ describe("RemindersPage", () => {
     );
   });
 
-  it("allows a sent reminder to be removed manually", async () => {
+  it("removes a sent reminder only after confirmation", async () => {
     vi.mocked(cancelReminder).mockResolvedValue();
+    const confirmSpy = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirmSpy);
     renderPage();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "지난 링크 리마인더 삭제" }),
-    );
+    const remove = await screen.findByRole("button", {
+      name: "지난 링크 리마인더 삭제",
+    });
+    fireEvent.click(remove);
+    expect(cancelReminder).not.toHaveBeenCalled();
 
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(remove);
     await waitFor(() =>
       expect(cancelReminder).toHaveBeenCalledWith(baseReminder.id),
     );
+  });
+
+  it("lists upcoming reminders before past ones, most recent past first", async () => {
+    const reminder = (
+      id: string,
+      title: string,
+      overrides: Partial<ReminderWithBookmark>,
+    ): ReminderWithBookmark => ({
+      ...baseReminder,
+      ...overrides,
+      id,
+      bookmark: { ...baseReminder.bookmark, title },
+    });
+    // 서버는 시각 오름차순으로 준다.
+    vi.mocked(listReminders).mockResolvedValue({
+      items: [
+        reminder("1", "오래된 알림", { remindAt: "2026-07-01T00:00:00.000Z" }),
+        reminder("2", "최근 알림", { remindAt: "2026-07-14T00:00:00.000Z" }),
+        reminder("3", "다음 알림", {
+          remindAt: "2026-07-16T00:00:00.000Z",
+          status: "pending",
+          sentAt: null,
+        }),
+      ],
+    });
+    renderPage();
+
+    await screen.findByRole("link", { name: "다음 알림" });
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(
+      ["다음 알림", "최근 알림", "오래된 알림"],
+    );
+  });
+
+  it("links to settings while push is off", async () => {
+    vi.mocked(getPushStatus).mockResolvedValue({
+      enabled: false,
+      subscriptionCount: 0,
+      vapidPublicKey: "test-key",
+    });
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: "설정에서 켜기" });
+    expect(link.getAttribute("href")).toBe("/settings");
+  });
+
+  it("does not call a failed load an empty list", async () => {
+    vi.mocked(listReminders).mockRejectedValue(new Error("offline"));
+    renderPage();
+
+    expect(
+      await screen.findByText("리마인더를 불러오지 못했어요"),
+    ).toBeTruthy();
+    expect(screen.queryByText("예정된 리마인더가 없어요")).toBeNull();
   });
 });

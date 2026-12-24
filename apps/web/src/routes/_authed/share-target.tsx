@@ -29,7 +29,7 @@ function ShareTargetPage() {
 
   useEffect(() => {
     if (!id) {
-      setError("공유된 이미지 묶음을 찾지 못했어요.");
+      setError("공유한 내용에서 링크나 이미지를 찾지 못했어요.");
       return;
     }
     let active = true;
@@ -66,19 +66,11 @@ function ShareTargetPage() {
 
   return (
     <main className="page-stack">
-      <section className="page-header">
-        <div>
-          <p className="page-eyebrow">Shared images</p>
-          <h1 className="page-title">공유한 이미지 저장</h1>
-          <p className="page-subtitle">
-            이미지마다 별도 항목으로 저장하고 AI 분석을 시작합니다.
-          </p>
-        </div>
-      </section>
+      <h1 className="page-title">공유한 이미지 저장</h1>
 
       {error ? (
         <section className="empty-state">
-          <ImagePlus className="mx-auto h-10 w-10 text-zinc-400" />
+          <ImagePlus className="mx-auto h-10 w-10 text-secondary" />
           <p className="mt-4 font-semibold">{error}</p>
           <a className="btn-secondary mx-auto mt-4" href="/">
             목록으로
@@ -131,7 +123,7 @@ function ShareTargetPage() {
       ) : null}
 
       {!files && !error ? (
-        <p className="py-12 text-center text-zinc-500">
+        <p className="py-12 text-center text-secondary">
           공유 이미지를 준비하는 중…
         </p>
       ) : null}

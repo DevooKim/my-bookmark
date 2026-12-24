@@ -192,10 +192,12 @@ export function ImageUpload({
       >
         <ImagePlus className="h-8 w-8 text-blue-500" />
         <span className="mt-3 text-sm font-semibold">
-          이미지를 선택하거나 놓으세요
+          <span className="sm:hidden">사진 고르기</span>
+          <span className="max-sm:hidden">이미지를 선택하거나 놓으세요</span>
         </span>
-        <span className="mt-1 text-xs text-zinc-500">
-          클립보드 붙여넣기 가능 · 파일당 최대 20MB
+        <span className="mt-1 text-xs text-secondary">
+          <span className="max-sm:hidden">클립보드 붙여넣기 가능 · </span>
+          파일당 최대 20MB
         </span>
         <input
           accept="image/*"
@@ -233,7 +235,7 @@ export function ImageUpload({
               )}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{item.file.name}</p>
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-secondary">
                   {item.status === "selected" &&
                   item.previewStatus === "loading"
                     ? "HEIC 미리보기 준비 중…"

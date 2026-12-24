@@ -1,11 +1,14 @@
+import { extractUrl } from "../lib/extract-url";
 import { stageSharedImages } from "../lib/share-target";
 
 const VERSION = "v1";
 const ASSET_CACHE = `my-bookmark-assets-${VERSION}`;
 const API_CACHE = `my-bookmark-api-${VERSION}`;
 const CACHE_NAMES = [ASSET_CACHE, API_CACHE];
+const FALLBACK_AFTER_MS = 3000;
 
 type CacheStrategy =
+  | "shell-network-first"
   | "asset-cache-first"
   | "asset-network-first"
   | "api-network-first"
@@ -69,6 +72,15 @@ export function classifyRequest(request: Request): CacheStrategy {
   }
 
   const url = new URL(request.url);
+
+  // 모든 화면이 같은 SPA 셸이다. 확장자가 있는 경로는 Caddyfile처럼 파일로 본다.
+  if (
+    request.mode === "navigate" &&
+    !url.pathname.startsWith("/api/") &&
+    !/\.[^/]+$/.test(url.pathname)
+  ) {
+    return "shell-network-first";
+  }
 
   // app-styles.css keeps one fixed URL across deploys (SSR/client hash
   // mismatch workaround) — cache-first would pin the old CSS forever.
@@ -134,6 +146,40 @@ async function networkFirst(
   }
 }
 
+// 직전 요청이 기다려도 답이 없었는지
+let isUnresponsive = false;
+
+// 셸과 고정 이름 CSS용. 서버에 닿지 않으면(지하철, VPN 꺼짐) 연결이 실패로 끝나기까지 오래
+// 걸리므로, 저장된 사본이 있으면 잠깐만 기다린 뒤 그것으로 연다.
+async function assetNetworkFirst(
+  request: Request,
+  key: RequestInfo,
+  waitMs: number,
+): Promise<Response> {
+  const cache = await caches.open(ASSET_CACHE);
+  const cached = await cache.match(key);
+  const network = fetch(request).then(async (response) => {
+    isUnresponsive = false;
+    if (shouldCacheResponse(response)) {
+      await cache.put(key, response.clone());
+    }
+    return response;
+  });
+  if (!cached) {
+    return network;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const fallback = new Promise<Response>((resolve) => {
+    timer = setTimeout(() => {
+      isUnresponsive = true;
+      resolve(cached);
+    }, waitMs);
+  });
+  return Promise.race([network.catch(() => cached), fallback]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
 export async function clearApiCache(): Promise<boolean> {
   return caches.delete(API_CACHE);
 }
@@ -155,10 +201,17 @@ export async function handleFetch(request: Request): Promise<Response> {
     return handleShareTarget(request);
   }
   switch (classifyRequest(request)) {
+    case "shell-network-first":
+      return assetNetworkFirst(request, "/", FALLBACK_AFTER_MS);
     case "asset-cache-first":
       return cacheFirst(request);
     case "asset-network-first":
-      return networkFirst(request, ASSET_CACHE);
+      // 셸이 이미 기다렸다가 저장본으로 열렸으면 CSS에서 같은 시간을 또 기다리지 않는다.
+      return assetNetworkFirst(
+        request,
+        request,
+        isUnresponsive ? 0 : FALLBACK_AFTER_MS,
+      );
     case "api-network-first":
       return networkFirst(request, API_CACHE);
     case "network-only":
@@ -185,12 +238,21 @@ export async function handleShareTarget(
         (value): value is File =>
           typeof value !== "string" && value.type.startsWith("image/"),
       );
+    const link = extractUrl(
+      ["url", "text", "title"].map((name) => form.get(name) ?? "").join(" "),
+    );
+    if (images.length === 0 && link) {
+      const addLink = new URL("/", request.url);
+      addLink.searchParams.set("add", link);
+      return Response.redirect(addLink, 303);
+    }
     const id = await stage(images);
     const redirect = new URL("/share-target", request.url);
     redirect.searchParams.set("id", id);
     return Response.redirect(redirect, 303);
   } catch {
-    return new Response("공유된 이미지를 처리하지 못했어요", { status: 400 });
+    // 설치형 앱에는 주소창이 없어 텍스트 응답은 막다른 길이 된다. 안내 화면으로 보낸다.
+    return Response.redirect(new URL("/share-target", request.url), 303);
   }
 }
 

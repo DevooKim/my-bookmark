@@ -18,6 +18,12 @@ export interface MapPoint {
   lng: number;
 }
 
+// 점들을 맞출 때 지도 위아래에서 비워 둘 높이(px)
+export interface MapFitPadding {
+  top: number;
+  bottom: number;
+}
+
 export interface MapAdapterHandlers {
   onMarkerClick(markerId: string): void;
   onBackgroundClick(): void;
@@ -34,7 +40,8 @@ export interface MapZoomState {
 
 export interface MapAdapter {
   setMarkers(markers: readonly MapMarkerView[]): void;
-  fitTo(points: readonly MapPoint[]): void;
+  // padding은 지도 위에 떠 있는 검색 바·하단 시트가 가리는 만큼 넘긴다.
+  fitTo(points: readonly MapPoint[], padding?: MapFitPadding): void;
   panTo(point: MapPoint): void;
   // 네이버 로고·저작권 표시를 지도 위쪽(true)이나 기본 아래쪽(false)에 둔다.
   // 모바일에서는 아래쪽을 하단 시트가 덮으므로 위쪽으로 옮긴다.

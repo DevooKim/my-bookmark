@@ -1,48 +1,87 @@
-import type {
-  Bookmark,
-  CategoryWithCount,
-  CreateBookmarkRequest,
-  ReminderRecurrence,
+import {
+  apiErrorResponseSchema,
+  type Bookmark,
+  type CategoryWithCount,
+  type CreateBookmarkRequest,
+  type ReminderRecurrence,
+  type ReminderWithBookmark,
 } from "@my-bookmark/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { cloneElement, useEffect, useId, useRef, useState } from "react";
+import { cloneElement, useId, useState } from "react";
 import { toast } from "sonner";
 import {
   ApiClientError,
   createBookmark,
   createCategory,
   createReminder,
+  getBookmark,
   rescheduleReminder,
   updateBookmark,
+  updateReminder,
 } from "../../../lib/api-client";
 import {
+  formatSchedule,
   joinDatetimeLocalValue,
+  reminderPresets,
   splitDatetimeLocalValue,
   toDatetimeLocalValue,
 } from "../../../lib/datetime";
+import { extractUrl } from "../../../lib/extract-url";
 import {
   BookmarkMetadataEditor,
   metadataRows,
   normalizeMetadataRows,
 } from "./bookmark-metadata";
+import { Chip } from "./chip";
+import { Dialog } from "./dialog";
 import { ImageUpload } from "./image-upload";
+import { PushOffNotice } from "./push-off-notice";
 import { TagInput } from "./tag-input";
+
+const BOOKMARK_MODES = [
+  {
+    value: "ai",
+    label: "AI 자동",
+    hint: "AI가 제목, 요약, 태그, 카테고리를 정리해요.",
+  },
+  {
+    value: "manual",
+    label: "직접 선택",
+    hint: "카테고리를 직접 골라 저장해요.",
+  },
+  { value: "none", label: "미지정", hint: "분류하지 않고 링크만 저장해요." },
+] as const;
+
+function existingBookmarkId(error: ApiClientError): string | null {
+  const details = apiErrorResponseSchema.safeParse(error.details).data?.error
+    .details;
+  return typeof details === "object" &&
+    details !== null &&
+    "existingId" in details &&
+    typeof details.existingId === "string"
+    ? details.existingId
+    : null;
+}
 
 export function BookmarkDialog({
   categories,
+  initialUrl = "",
   onClose,
+  onShowExisting,
 }: {
   categories: CategoryWithCount[];
+  initialUrl?: string | undefined;
   onClose: () => void;
+  onShowExisting?: (url: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [contentKind, setContentKind] = useState<"link" | "image">("link");
   const [imageBusy, setImageBusy] = useState(false);
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(initialUrl);
   const [title, setTitle] = useState("");
   const [mode, setMode] = useState<"ai" | "manual" | "none">(() => {
     const stored = localStorage.getItem("bookmarkMode");
-    return stored === "ai" || stored === "manual" ? stored : "none";
+    return stored === "manual" || stored === "none" ? stored : "ai";
   });
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? "");
   const [newCategoryName, setNewCategoryName] = useState("");
@@ -68,12 +107,51 @@ export function BookmarkDialog({
     },
     onError: (error) => {
       if (error instanceof ApiClientError && error.status === 409) {
-        toast.error("이미 저장된 링크예요");
+        const existingId = existingBookmarkId(error);
+        toast.error(
+          "이미 저장된 링크예요",
+          existingId && onShowExisting
+            ? {
+                action: {
+                  label: "보기",
+                  onClick: () => void showExisting(existingId),
+                },
+              }
+            : undefined,
+        );
         return;
       }
       toast.error("저장하지 못했어요");
     },
   });
+
+  // 서버가 정규화해 저장한 URL로 찾아야 추적 파라미터가 붙은 링크도 걸린다.
+  async function showExisting(id: string) {
+    try {
+      const existing = await getBookmark(id);
+      if (existing.kind === "link") {
+        onClose();
+        onShowExisting?.(existing.url);
+      }
+    } catch {
+      toast.error("저장된 링크를 불러오지 못했어요");
+    }
+  }
+
+  async function pasteUrl() {
+    try {
+      const link = extractUrl(await navigator.clipboard.readText());
+      if (link) {
+        setUrl(link);
+      } else {
+        toast.error("클립보드에 링크가 없어요");
+      }
+    } catch {
+      toast.error(
+        "클립보드를 읽지 못했어요. 입력칸을 길게 눌러 붙여넣어 주세요.",
+      );
+    }
+  }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -87,33 +165,29 @@ export function BookmarkDialog({
   return (
     <Dialog
       closeDisabled={contentKind === "image" && imageBusy}
-      opaque
       title="북마크 추가"
       onClose={onClose}
     >
       <fieldset className="mb-4 grid grid-cols-2 gap-2 text-sm">
         <legend className="sr-only">항목 유형</legend>
-        <button
-          className={contentKind === "link" ? "chip-active" : "chip"}
+        <Chip
+          active={contentKind === "link"}
           disabled={imageBusy}
           onClick={() => setContentKind("link")}
-          type="button"
         >
           링크
-        </button>
-        <button
-          className={contentKind === "image" ? "chip-active" : "chip"}
+        </Chip>
+        <Chip
+          active={contentKind === "image"}
           onClick={() => setContentKind("image")}
-          type="button"
         >
           이미지
-        </button>
+        </Chip>
       </fieldset>
       {contentKind === "image" ? (
         <div className="space-y-3">
-          <p className="text-sm text-zinc-500">
-            이미지를 선택한 뒤 저장하면 별도 항목으로 등록하고 AI가 자동으로
-            분석합니다.
+          <p className="text-sm text-secondary">
+            이미지마다 따로 저장하고 AI가 제목, 요약, 태그를 정리해요.
           </p>
           <ImageUpload
             onBusyChange={setImageBusy}
@@ -132,45 +206,47 @@ export function BookmarkDialog({
         </div>
       ) : (
         <form className="space-y-4" onSubmit={submit}>
-          <Field label="URL">
-            <input
-              className="input"
-              onChange={(e) => setUrl(e.target.value)}
-              required
-              type="url"
-              value={url}
-            />
-          </Field>
-          <Field label="제목(선택)">
-            <input
-              className="input"
-              onChange={(e) => setTitle(e.target.value)}
-              value={title}
-            />
-          </Field>
-          <div className="grid grid-cols-3 gap-2 text-sm">
-            <button
-              className={mode === "ai" ? "chip-active" : "chip"}
-              onClick={() => setMode("ai")}
-              type="button"
-            >
-              AI 자동
-            </button>
-            <button
-              className={mode === "manual" ? "chip-active" : "chip"}
-              onClick={() => setMode("manual")}
-              type="button"
-            >
-              직접 선택
-            </button>
-            <button
-              className={mode === "none" ? "chip-active" : "chip"}
-              onClick={() => setMode("none")}
-              type="button"
-            >
-              미지정
-            </button>
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Field label="URL">
+                <input
+                  className="input"
+                  enterKeyHint="done"
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://"
+                  required
+                  type="url"
+                  value={url}
+                />
+              </Field>
+            </div>
+            {"clipboard" in navigator ? (
+              <button
+                className="btn-secondary shrink-0"
+                onClick={() => void pasteUrl()}
+                type="button"
+              >
+                붙여넣기
+              </button>
+            ) : null}
           </div>
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">분류</legend>
+            <div className="grid grid-cols-3 gap-2 text-sm">
+              {BOOKMARK_MODES.map(({ value, label }) => (
+                <Chip
+                  active={mode === value}
+                  key={value}
+                  onClick={() => setMode(value)}
+                >
+                  {label}
+                </Chip>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-secondary">
+              {BOOKMARK_MODES.find(({ value }) => value === mode)?.hint}
+            </p>
+          </fieldset>
           {mode === "manual" ? (
             <div className="space-y-3">
               <Field label="카테고리">
@@ -212,13 +288,26 @@ export function BookmarkDialog({
               </div>
             </div>
           ) : null}
-          <button
-            className="btn-primary w-full justify-center"
-            disabled={mutation.isPending || (mode === "manual" && !categoryId)}
-            type="submit"
-          >
-            저장
-          </button>
+          <Field label="제목(선택)">
+            <input
+              className="input"
+              enterKeyHint="done"
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="비워 두면 자동으로 채워요"
+              value={title}
+            />
+          </Field>
+          <div className="dialog-actions">
+            <button
+              className="btn-primary w-full"
+              disabled={
+                mutation.isPending || (mode === "manual" && !categoryId)
+              }
+              type="submit"
+            >
+              {mutation.isPending ? "저장 중…" : "저장"}
+            </button>
+          </div>
         </form>
       )}
     </Dialog>
@@ -262,7 +351,7 @@ export function EditBookmarkDialog({
     onError: () => toast.error("수정하지 못했어요"),
   });
   return (
-    <Dialog opaque title="북마크 편집" onClose={onClose}>
+    <Dialog title="북마크 편집" onClose={onClose}>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -285,7 +374,7 @@ export function EditBookmarkDialog({
         </Field>
         <Field label="설명">
           <textarea
-            className="input min-h-24"
+            className="input"
             onChange={(e) => setDescription(e.target.value)}
             value={description}
           />
@@ -314,17 +403,19 @@ export function EditBookmarkDialog({
           }}
         />
         {bookmark.aiModel ? (
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-secondary">
             AI 분류 모델: {bookmark.aiModel}
           </p>
         ) : null}
-        <button
-          className="btn-primary w-full justify-center"
-          disabled={mutation.isPending}
-          type="submit"
-        >
-          저장
-        </button>
+        <div className="dialog-actions">
+          <button
+            className="btn-primary w-full"
+            disabled={mutation.isPending}
+            type="submit"
+          >
+            {mutation.isPending ? "저장 중…" : "저장"}
+          </button>
+        </div>
       </form>
     </Dialog>
   );
@@ -337,25 +428,46 @@ export function ReminderDialog({
 }: {
   bookmark: Pick<Bookmark, "id" | "title" | "url">;
   onClose: () => void;
-  reminder?: {
-    id: string;
-    note: string | null;
-    recurrence: ReminderRecurrence;
-  };
+  // 있으면 새로 만들지 않고 그 리마인더의 시각을 바꾼다.
+  reminder?: Pick<
+    ReminderWithBookmark,
+    "id" | "note" | "recurrence" | "remindAt" | "status"
+  >;
 }) {
   const queryClient = useQueryClient();
-  const defaultParts = splitDatetimeLocalValue(
-    toDatetimeLocalValue(new Date(Date.now() + 2 * 60 * 1000)),
+  const [presets] = useState(() =>
+    reminderPresets().map(({ label, date }) => ({
+      label,
+      value: toDatetimeLocalValue(date),
+    })),
   );
-  const [remindDate, setRemindDate] = useState(defaultParts.date);
-  const [remindTime, setRemindTime] = useState(defaultParts.time);
+  // 앞으로 울릴 리마인더를 고치는 중이면 그 시각, 아니면 1시간 뒤에서 시작한다.
+  const [initial] = useState(() => {
+    const scheduledAt = reminder ? new Date(reminder.remindAt) : new Date(0);
+    return splitDatetimeLocalValue(
+      toDatetimeLocalValue(
+        scheduledAt > new Date()
+          ? scheduledAt
+          : new Date(Date.now() + 60 * 60 * 1000),
+      ),
+    );
+  });
+  const [remindDate, setRemindDate] = useState(initial.date);
+  const [remindTime, setRemindTime] = useState(initial.time);
   const remindAt = joinDatetimeLocalValue(remindDate, remindTime);
   const [note, setNote] = useState(reminder?.note ?? "");
   const [recurrence, setRecurrence] = useState<ReminderRecurrence>(
     reminder?.recurrence ?? "none",
   );
+  // 예약된 리마인더에서 메모만 고쳤으면 일정은 건드리지 않는다.
+  const isNoteOnly =
+    reminder !== undefined &&
+    reminder.status !== "sent" &&
+    remindDate === initial.date &&
+    remindTime === initial.time &&
+    recurrence === reminder.recurrence;
   const mutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const schedule = {
         remindAt: new Date(remindAt).toISOString(),
         note: note.trim() || null,
@@ -363,26 +475,42 @@ export function ReminderDialog({
         recurrenceTimezone:
           Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
       };
-      return reminder
-        ? rescheduleReminder(reminder.id, schedule)
-        : createReminder({
-            bookmarkId: bookmark.id,
-            ...schedule,
-          });
+      if (!reminder) {
+        return createReminder({ bookmarkId: bookmark.id, ...schedule });
+      }
+      if (reminder.status !== "sent") {
+        try {
+          return await updateReminder(
+            reminder.id,
+            // 멈춰 둔 반복 알림도 시각을 새로 정하면 다시 켠다.
+            isNoteOnly
+              ? { note: schedule.note }
+              : { ...schedule, isEnabled: true },
+          );
+        } catch (error) {
+          // 고치는 사이에 울렸으면 지난 알림이 되어 있으므로 아래에서 다시 예약한다.
+          if (!(error instanceof ApiClientError && error.status === 404)) {
+            throw error;
+          }
+        }
+      }
+      return rescheduleReminder(reminder.id, schedule);
     },
     onSuccess: () => {
       toast.success(
-        reminder ? "리마인더를 다시 설정했어요" : "리마인더를 만들었어요",
+        isNoteOnly
+          ? "메모를 저장했어요"
+          : `${formatSchedule(new Date(remindAt))} 알림을 저장했어요`,
       );
       void queryClient.invalidateQueries({ queryKey: ["reminders"] });
       onClose();
     },
     onError: (error) => {
       if (error instanceof ApiClientError && error.status === 400) {
-        toast.error(`리마인더를 만들지 못했어요 — ${error.message}`);
+        toast.error(`리마인더를 저장하지 못했어요 — ${error.message}`);
         return;
       }
-      toast.error("리마인더를 만들지 못했어요");
+      toast.error("리마인더를 저장하지 못했어요");
     },
   });
   return (
@@ -398,9 +526,26 @@ export function ReminderDialog({
           mutation.mutate();
         }}
       >
-        <p className="truncate text-sm text-zinc-500">
+        <p className="line-clamp-2 text-sm text-secondary">
           {bookmark.title ?? bookmark.url}
         </p>
+        <PushOffNotice />
+        <fieldset className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <legend className="sr-only">빠른 선택</legend>
+          {presets.map(({ label, value }) => (
+            <Chip
+              active={remindAt === value}
+              key={label}
+              onClick={() => {
+                const { date, time } = splitDatetimeLocalValue(value);
+                setRemindDate(date);
+                setRemindTime(time);
+              }}
+            >
+              {label}
+            </Chip>
+          ))}
+        </fieldset>
         <DateTime24Field
           date={remindDate}
           minDate={
@@ -426,120 +571,22 @@ export function ReminderDialog({
         </Field>
         <Field label="메모(선택)">
           <textarea
-            className="input min-h-20"
+            className="input"
             onChange={(event) => setNote(event.target.value)}
             value={note}
           />
         </Field>
-        <button
-          className="btn-primary w-full justify-center"
-          disabled={mutation.isPending}
-          type="submit"
-        >
-          저장
-        </button>
-      </form>
-    </Dialog>
-  );
-}
-
-function Dialog({
-  title,
-  children,
-  onClose,
-  closeDisabled = false,
-  opaque = false,
-}: {
-  title: string;
-  children: React.ReactNode;
-  onClose: () => void;
-  closeDisabled?: boolean;
-  opaque?: boolean;
-}) {
-  const titleId = `dialog-${title.replaceAll(" ", "-")}`;
-  const surfaceRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const initialFocus =
-      surfaceRef.current?.querySelector<HTMLElement>(
-        "input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
-      ) ??
-      surfaceRef.current?.querySelector<HTMLElement>("button:not([disabled])");
-    initialFocus?.focus();
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
-    };
-  }, []);
-
-  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape" && !closeDisabled) {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab") {
-      return;
-    }
-
-    const focusable = Array.from(
-      surfaceRef.current?.querySelectorAll<HTMLElement>(
-        "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]",
-      ) ?? [],
-    );
-    if (focusable.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first?.focus();
-    }
-  }
-
-  return (
-    <div
-      className="dialog-scrim dialog-scrim-blur"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget && !closeDisabled) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        aria-labelledby={titleId}
-        aria-modal="true"
-        className={`dialog-surface relative z-10${opaque ? " dialog-surface-opaque" : ""}`}
-        onKeyDown={handleKeyDown}
-        ref={surfaceRef}
-        role="dialog"
-        tabIndex={-1}
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xl font-bold tracking-tight" id={titleId}>
-            {title}
-          </h2>
+        <div className="dialog-actions">
           <button
-            className="min-h-11 rounded-xl px-2 text-sm font-medium text-blue-600"
-            disabled={closeDisabled}
-            onClick={onClose}
-            type="button"
+            className="btn-primary w-full"
+            disabled={mutation.isPending}
+            type="submit"
           >
-            닫기
+            {mutation.isPending ? "저장 중…" : "저장"}
           </button>
         </div>
-        {children}
-      </div>
-    </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -567,11 +614,11 @@ function DateTime24Field({
   const setHour = (value: string) => onTimeChange(`${value}:${minute || "00"}`);
   const setMinute = (value: string) => onTimeChange(`${hour || "00"}:${value}`);
   return (
-    <div className="block space-y-1 text-sm font-medium">
-      <span>알림 시간</span>
-      <div className="flex gap-2">
+    <div className="flex flex-col gap-1.5 text-sm font-medium">
+      <label htmlFor={dateId}>알림 시간</label>
+      <div className="grid grid-cols-[1fr_auto_1fr] gap-2 min-[375px]:grid-cols-[minmax(0,1fr)_4.75rem_auto_4.75rem]">
         <input
-          className="input flex-1"
+          className="input col-span-full min-[375px]:col-span-1"
           id={dateId}
           min={minDate}
           onChange={(event) => onDateChange(event.target.value)}
@@ -580,7 +627,7 @@ function DateTime24Field({
         />
         <select
           aria-label="시"
-          className="input w-20"
+          className="input"
           onChange={(event) => setHour(event.target.value)}
           value={hour}
         >
@@ -590,10 +637,10 @@ function DateTime24Field({
             </option>
           ))}
         </select>
-        <span className="self-center text-zinc-500">:</span>
+        <span className="self-center text-secondary">:</span>
         <select
           aria-label="분"
-          className="input w-20"
+          className="input"
           onChange={(event) => setMinute(event.target.value)}
           value={minute}
         >
@@ -618,7 +665,10 @@ function Field({
   const generatedId = useId();
   const controlId = children.props.id ?? generatedId;
   return (
-    <label className="block space-y-1 text-sm font-medium" htmlFor={controlId}>
+    <label
+      className="flex flex-col gap-1.5 text-sm font-medium"
+      htmlFor={controlId}
+    >
       <span>{label}</span>
       {cloneElement(children, { id: controlId })}
     </label>

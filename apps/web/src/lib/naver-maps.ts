@@ -2,9 +2,8 @@ import type {
   MapAdapter,
   MapAdapterFactory,
   MapMarkerView,
-  MapPoint,
 } from "./map-adapter";
-import { MOBILE_MAP_QUERY } from "./use-media-query";
+import { MOBILE_QUERY } from "./use-media-query";
 
 // 네이버 지도 JavaScript API v3. 스크립트 URL과 인증 파라미터(ncpKeyId)는 공식 문서
 // (https://navermaps.github.io/maps.js.ncp/)의 현행 형식이다. 과거 이름은 ncpClientId.
@@ -97,7 +96,13 @@ export function createNaverMapAdapterFactory(
   clientId: string,
 ): MapAdapterFactory {
   return async (container, handlers) => {
-    window.navermap_authFailure = () => handlers.onAuthFailure();
+    // 인증에 실패하면 SDK가 naver.maps를 null로 비우므로 이후 SDK 호출은 모두 예외를 던진다.
+    let authFailed = false;
+    const handleAuthFailure = () => {
+      authFailed = true;
+      handlers.onAuthFailure();
+    };
+    window.navermap_authFailure = handleAuthFailure;
     await loadNaverMapsSdk(clientId);
 
     const map = new naver.maps.Map(container, {
@@ -109,7 +114,7 @@ export function createNaverMapAdapterFactory(
       scaleControl: false,
       ...controlPositions(
         typeof window.matchMedia === "function" &&
-          window.matchMedia(MOBILE_MAP_QUERY).matches,
+          window.matchMedia(MOBILE_QUERY).matches,
       ),
     });
     const markers = new Map<string, naver.maps.Marker>();
@@ -161,7 +166,7 @@ export function createNaverMapAdapterFactory(
           signatures.set(view.id, signature);
         }
       },
-      fitTo(points: readonly MapPoint[]) {
+      fitTo(points, padding) {
         const first = points[0];
         if (!first) {
           return;
@@ -176,24 +181,40 @@ export function createNaverMapAdapterFactory(
           west = Math.min(west, point.lng);
           east = Math.max(east, point.lng);
         }
-        if (south === north && west === east) {
-          map.setCenter(new naver.maps.LatLng(south, west));
-          map.setZoom(SINGLE_POINT_ZOOM);
+        const bounds = new naver.maps.LatLngBounds(
+          new naver.maps.LatLng(south, west),
+          new naver.maps.LatLng(north, east),
+        );
+        map.fitBounds(bounds, {
+          top: FIT_PADDING,
+          right: FIT_PADDING,
+          bottom: FIT_PADDING,
+          left: FIT_PADDING,
+          maxZoom: south === north && west === east ? SINGLE_POINT_ZOOM : 17,
+        });
+        if (!padding) {
           return;
         }
-        map.fitBounds(
-          new naver.maps.LatLngBounds(
-            new naver.maps.LatLng(south, west),
-            new naver.maps.LatLng(north, east),
-          ),
-          {
-            top: FIT_PADDING,
-            right: FIT_PADDING,
-            bottom: FIT_PADDING,
-            left: FIT_PADDING,
-            maxZoom: 17,
-          },
+        // fitBounds에 큰 여백을 주면 줌을 낮출 때 여백도 함께 줄어 점이 다시 가려진다. 지도
+        // 전체에 맞춘 상태에서 남은 영역에 들어올 만큼 줌을 낮추고 그 가운데로 민다.
+        const { width, height } = map.getSize();
+        const projection = map.getProjection();
+        const southWest = projection.fromCoordToOffset(bounds.getSW());
+        const northEast = projection.fromCoordToOffset(bounds.getNE());
+        const excess = Math.max(
+          (northEast.x - southWest.x) / (width - 2 * FIT_PADDING),
+          (southWest.y - northEast.y) /
+            Math.max(MARKER_SIZE, height - padding.top - padding.bottom),
         );
+        if (excess > 1) {
+          map.setZoom(
+            Math.max(
+              map.getMinZoom(),
+              map.getZoom() - Math.ceil(Math.log2(excess)),
+            ),
+          );
+        }
+        map.panBy(new naver.maps.Point(0, (padding.bottom - padding.top) / 2));
       },
       setControlsAtTop(top) {
         map.setOptions(controlPositions(top));
@@ -224,9 +245,20 @@ export function createNaverMapAdapterFactory(
           emit,
         );
         emit();
-        return () => naver.maps.Event.removeListener(zoomListener);
+        return () => {
+          if (!authFailed) {
+            naver.maps.Event.removeListener(zoomListener);
+          }
+        };
       },
       destroy() {
+        // 그사이 새 지도가 등록한 콜백은 지우지 않는다.
+        if (window.navermap_authFailure === handleAuthFailure) {
+          window.navermap_authFailure = undefined;
+        }
+        if (authFailed) {
+          return;
+        }
         naver.maps.Event.removeListener(listeners);
         for (const marker of markers.values()) {
           marker.setMap(null);
@@ -234,7 +266,6 @@ export function createNaverMapAdapterFactory(
         markers.clear();
         signatures.clear();
         map.destroy();
-        window.navermap_authFailure = undefined;
       },
     };
     return adapter;

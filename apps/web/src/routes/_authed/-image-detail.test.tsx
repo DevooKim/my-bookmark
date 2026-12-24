@@ -3,6 +3,11 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImageDetailView } from "./images.$id";
 
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: (await import("../../__tests__/support/router-link")).RouterLink,
+}));
+
 afterEach(cleanup);
 
 const imageBookmark: Extract<Bookmark, { kind: "image" }> = {
@@ -39,8 +44,10 @@ const imageBookmark: Extract<Bookmark, { kind: "image" }> = {
 
 describe("ImageDetailView", () => {
   it("shows the preview first and reveals the original explicitly", () => {
+    const onBack = vi.fn();
     const onEdit = vi.fn();
     const onRecategorize = vi.fn();
+    const onSetReminder = vi.fn();
     const onDelete = vi.fn();
     const onMediaError = vi.fn();
     const onMediaSourceChange = vi.fn();
@@ -49,11 +56,13 @@ describe("ImageDetailView", () => {
       <ImageDetailView
         bookmark={imageBookmark}
         categoryName="여행"
+        onBack={onBack}
         onDelete={onDelete}
         onEdit={onEdit}
         onMediaError={onMediaError}
         onMediaSourceChange={onMediaSourceChange}
         onRecategorize={onRecategorize}
+        onSetReminder={onSetReminder}
       />,
     );
 
@@ -94,6 +103,13 @@ describe("ImageDetailView", () => {
     fireEvent.click(screen.getByRole("button", { name: "편집" }));
     fireEvent.click(screen.getByRole("button", { name: "AI 재분류" }));
     fireEvent.click(screen.getByRole("button", { name: "삭제" }));
+    fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
+    fireEvent.click(screen.getByRole("button", { name: "리마인더" }));
+    expect(
+      screen.getByRole("link", { name: "바다" }).getAttribute("href"),
+    ).toBe(`/?${new URLSearchParams({ q: "바다" })}`);
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(onSetReminder).toHaveBeenCalledOnce();
     expect(onMediaError).toHaveBeenCalledOnce();
     expect(onEdit).toHaveBeenCalledOnce();
     expect(onRecategorize).toHaveBeenCalledOnce();
@@ -108,11 +124,13 @@ describe("ImageDetailView", () => {
           image: { ...imageBookmark.image, originalUrl: null },
         }}
         categoryName={null}
+        onBack={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
         onMediaError={vi.fn()}
         onMediaSourceChange={vi.fn()}
         onRecategorize={vi.fn()}
+        onSetReminder={vi.fn()}
       />,
     );
 
@@ -133,11 +151,13 @@ describe("ImageDetailView", () => {
         }}
         categoryName={null}
         mediaBroken
+        onBack={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
         onMediaError={vi.fn()}
         onMediaSourceChange={vi.fn()}
         onRecategorize={vi.fn()}
+        onSetReminder={vi.fn()}
       />,
     );
 
@@ -163,11 +183,13 @@ describe("ImageDetailView", () => {
       <ImageDetailView
         bookmark={{ ...imageBookmark, places }}
         categoryName={null}
+        onBack={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
         onMediaError={vi.fn()}
         onMediaSourceChange={vi.fn()}
         onRecategorize={vi.fn()}
+        onSetReminder={vi.fn()}
       />,
     );
 

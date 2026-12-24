@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -15,12 +15,10 @@ import {
   Plus,
   Settings,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getMe } from "../../lib/api-client";
-import { loginUrlForLocation } from "../../lib/auth-redirect";
 import { requestBookmarkDialog } from "../../lib/bookmark-dialog";
 import { performLogout } from "../../lib/logout";
-import { getSupabase } from "../../lib/supabase";
 
 export const Route = createFileRoute("/_authed")({
   ssr: false,
@@ -30,48 +28,35 @@ export const Route = createFileRoute("/_authed")({
 function AuthedLayout() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const [isRestored, setIsRestored] = useState(false);
+  const isOnline = useSyncExternalStore(onlineManager.subscribe, () =>
+    onlineManager.isOnline(),
+  );
+  // 세션 확인을 겸한다. 세션이 없으면 api-client가 로그인 화면으로 보낸다.
   const meQuery = useQuery({
     queryKey: ["me"],
     queryFn: getMe,
-    enabled: !isCheckingSession,
+    // 끊겼을 때만 다시 확인해, 연결이 돌아오면 안내를 거둔다.
+    refetchInterval: (query) =>
+      query.state.status === "error" ? 15_000 : false,
   });
+  // 다시 확인하는 동안에는 failureCount가 0으로 돌아가므로 마지막 결과도 함께 본다.
+  const isDisconnected =
+    !isOnline ||
+    meQuery.failureCount > 0 ||
+    (meQuery.errorUpdateCount > 0 && !meQuery.isSuccess);
 
   useEffect(() => {
-    let isMounted = true;
-    // Restore the IndexedDB snapshot while the session check runs so the
-    // first render already has the last known data; queries then refetch
-    // in the background because restored data is stale.
-    const restored = import("../../lib/query-persist")
+    // Restore the IndexedDB snapshot first so the first render already has the
+    // last known data; queries then refetch in the background because restored
+    // data is stale. Waiting for the session here would add the supabase chunk
+    // and, offline, ~30s of token refresh retries before anything shows.
+    void import("../../lib/query-persist")
       .then(({ startQueryPersistence }) =>
         startQueryPersistence(queryClient, { buster: __BUILD_ID__ }),
       )
-      .catch(() => undefined);
-    void getSupabase()
-      .then((supabase) => supabase.auth.getSession())
-      .then(async ({ data }) => {
-        if (!isMounted) {
-          return;
-        }
-        if (!data.session) {
-          window.location.assign(loginUrlForLocation(window.location));
-          return;
-        }
-        await restored;
-        if (isMounted) {
-          setIsCheckingSession(false);
-        }
-      })
-      .catch(() => {
-        // chunk load failure: fall through so meQuery's error banner shows
-        // instead of spinning on "인증 상태를 확인하는 중" forever
-        if (isMounted) {
-          setIsCheckingSession(false);
-        }
-      });
-    return () => {
-      isMounted = false;
-    };
+      .catch(() => undefined)
+      .then(() => setIsRestored(true));
   }, [queryClient]);
 
   async function handleLogout() {
@@ -79,16 +64,11 @@ function AuthedLayout() {
   }
 
   async function handleAddBookmark() {
-    await navigate({ to: "/" });
+    // 라이브러리에서 누르면 보던 필터를 그대로 둔다.
+    if (window.location.pathname !== "/") {
+      await navigate({ to: "/" });
+    }
     requestBookmarkDialog();
-  }
-
-  if (isCheckingSession) {
-    return (
-      <main className="flex min-h-screen items-center justify-center text-sm text-zinc-500 dark:text-zinc-400">
-        <div className="surface">인증 상태를 확인하는 중…</div>
-      </main>
-    );
   }
 
   return (
@@ -109,12 +89,12 @@ function AuthedLayout() {
       </header>
 
       <div className="content-frame">
-        {meQuery.isError ? (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-            인증 정보를 확인할 수 없습니다. 다시 로그인해주세요.
-          </div>
+        {isDisconnected ? (
+          <p className="notice mb-4" role="status">
+            서버와 연결되지 않아 저장된 내용을 보여 드려요.
+          </p>
         ) : null}
-        <Outlet />
+        {isRestored ? <Outlet /> : null}
       </div>
 
       <nav aria-label="모바일 주요 메뉴" className="mobile-tab-bar">
@@ -128,11 +108,6 @@ function AuthedLayout() {
           label="지도"
           to="/map"
         />
-        <MobileNavLink
-          icon={<Clock className="h-5 w-5" />}
-          label="리마인더"
-          to="/reminders"
-        />
         <button
           aria-label="북마크 추가"
           className="mobile-add-action"
@@ -144,6 +119,11 @@ function AuthedLayout() {
           </span>
           추가
         </button>
+        <MobileNavLink
+          icon={<Clock className="h-5 w-5" />}
+          label="리마인더"
+          to="/reminders"
+        />
         <MobileNavLink
           icon={<Settings className="h-5 w-5" />}
           label="설정"
@@ -251,7 +231,7 @@ export function DesktopMenu({
             style={{ borderColor: "var(--line)" }}
           />
           <button
-            className="menu-item text-red-600 dark:text-red-400"
+            className="menu-item text-danger"
             onClick={() => runAction(onLogout)}
             type="button"
           >
@@ -276,6 +256,12 @@ function MobileNavLink({
     <Link
       activeProps={{ className: "mobile-nav-active" }}
       className="mobile-nav-item"
+      onClick={() => {
+        // 지금 보고 있는 탭을 다시 누르면 맨 위로 간다.
+        if (window.location.pathname === to) {
+          window.scrollTo(0, 0);
+        }
+      }}
       to={to}
     >
       {icon}

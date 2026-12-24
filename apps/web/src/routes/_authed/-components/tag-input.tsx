@@ -53,7 +53,7 @@ export function TagInput({ value, onChange }: TagInputProps) {
               {tag}
               <button
                 aria-label={`${tag} 태그 삭제`}
-                className="inline-flex h-11 w-11 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:text-zinc-100"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full text-secondary hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:text-zinc-100"
                 onClick={() => onChange(value.filter((item) => item !== tag))}
                 type="button"
               >
@@ -67,6 +67,7 @@ export function TagInput({ value, onChange }: TagInputProps) {
         aria-describedby={messageId}
         className="input"
         disabled={isFull}
+        enterKeyHint="done"
         id={inputId}
         maxLength={MAX_TAG_LENGTH + 1}
         onBlur={addTag}
@@ -83,7 +84,7 @@ export function TagInput({ value, onChange }: TagInputProps) {
         value={inputValue}
       />
       <p
-        className={error ? "text-xs text-red-600" : "text-xs text-zinc-500"}
+        className={error ? "text-xs text-danger" : "text-xs text-secondary"}
         id={messageId}
         role="status"
       >

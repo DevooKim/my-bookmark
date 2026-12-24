@@ -58,11 +58,9 @@ function externalUrl(value: string): string | null {
 
 export function BookmarkMetadata({
   metadata,
-  interactive = false,
   compact = false,
 }: {
   metadata: Record<string, string>;
-  interactive?: boolean;
   compact?: boolean;
 }) {
   const entries = Object.entries(metadata);
@@ -70,21 +68,19 @@ export function BookmarkMetadata({
     return null;
   }
   return (
-    <div
-      className={`mt-2 flex min-w-0 flex-wrap gap-1.5 text-xs${interactive ? " pointer-events-auto relative z-20" : ""}`}
-    >
+    <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs sm:gap-1.5">
       {entries.map(([key, value]) => {
         const url = externalUrl(value);
         return (
           <div className="min-w-0 max-w-full" key={key}>
             {url ? (
               <a
-                className={`inline-flex max-w-full truncate rounded-lg bg-blue-50 px-2 py-1 font-medium text-blue-700 hover:bg-blue-700 hover:text-white dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-600 dark:hover:text-white${interactive ? " pointer-events-auto relative z-20" : ""}`}
+                className="inline-flex min-h-8 max-w-full items-center rounded-lg bg-blue-50 px-2.5 font-medium text-blue-700 hover:bg-blue-700 hover:text-white sm:min-h-6 sm:px-2 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-600 dark:hover:text-white"
                 href={url}
                 rel="noreferrer"
                 target="_blank"
               >
-                {key}
+                <span className="truncate">{key}</span>
               </a>
             ) : (
               <div
@@ -167,7 +163,7 @@ export function BookmarkMetadataEditor({
         항목 추가
       </button>
       {error ? (
-        <p className="text-xs text-red-600" role="alert">
+        <p className="text-xs text-danger" role="alert">
           {error}
         </p>
       ) : null}

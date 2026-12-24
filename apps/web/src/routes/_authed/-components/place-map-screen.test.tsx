@@ -73,7 +73,7 @@ function createFakeMap() {
   const unsubscribeZoom = vi.fn();
   const adapter = {
     setMarkers: vi.fn<(markers: readonly MapMarkerView[]) => void>(),
-    fitTo: vi.fn<(points: readonly MapPoint[]) => void>(),
+    fitTo: vi.fn<MapAdapter["fitTo"]>(),
     panTo: vi.fn<(point: MapPoint) => void>(),
     resize: vi.fn(),
     setControlsAtTop: vi.fn<(top: boolean) => void>(),
@@ -111,6 +111,7 @@ function renderScreen(overrides: Partial<PlaceMapScreenProps> = {}) {
   const props: PlaceMapScreenProps = {
     groups,
     isLoading: false,
+    isFetching: false,
     hasError: false,
     query: "",
     onQueryChange: vi.fn(),
@@ -318,6 +319,15 @@ describe("PlaceMapScreen", () => {
     );
     expect(screen.queryByRole("button", { name: "확대" })).toBeNull();
     expect(screen.queryByRole("button", { name: "축소" })).toBeNull();
+
+    // 인증에 실패한 SDK를 다시 부르면 예외가 나 화면 전체가 죽는다. 목록만 계속 쓴다.
+    map.adapter.setMarkers.mockClear();
+    map.adapter.fitTo.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /대전 라멘 지도/ }));
+    fireEvent.click(screen.getByText("이키야"));
+    expect(map.adapter.setMarkers).not.toHaveBeenCalled();
+    expect(map.adapter.fitTo).not.toHaveBeenCalled();
+    expect(map.adapter.panTo).not.toHaveBeenCalled();
   });
 
   describe("zoom buttons", () => {
@@ -855,6 +865,47 @@ describe("PlaceMapScreen on a phone (bottom sheet)", () => {
     expect(map.adapter.panTo).toHaveBeenCalledWith({ lat: 37.57, lng: 127 });
   });
 
+  it("keeps the requested post selected until a stale list has been refreshed", async () => {
+    const { props, rerender } = renderScreen({
+      groups: [cafes],
+      initialBookmarkId: ramen.bookmark.id,
+      isFetching: true,
+    });
+
+    rerender(<PlaceMapScreen {...props} groups={groups} isFetching={false} />);
+    expect(
+      await screen.findByRole("button", { name: "선택 해제" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "대전 라멘 지도" })).toBeTruthy();
+  });
+
+  it("moves the only post's pins out from behind the sheet when it is selected", async () => {
+    mockViewport(true);
+    const { map } = renderScreen({ groups: [ramen] });
+    await waitFor(() => expect(map.adapter.fitTo).toHaveBeenCalledOnce());
+
+    act(() => map.handlers().onMarkerClick(ramen.places[0]?.id ?? ""));
+    await waitFor(() => expect(map.adapter.fitTo).toHaveBeenCalledTimes(2));
+  });
+
+  it("fits the pins into the part of the map the sheet and search bar leave open", async () => {
+    mockViewport(true);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(456);
+    const { map } = renderScreen();
+    await waitFor(() => expect(map.adapter.fitTo).toHaveBeenCalledOnce());
+    const [, collapsed] = map.adapter.fitTo.mock.lastCall ?? [];
+
+    // 선택하면 시트가 펼쳐진다. 지도 전체에 맞추면 핀이 모두 시트 뒤로 숨는다.
+    act(() => map.handlers().onMarkerClick(cafes.places[0]?.id ?? ""));
+    await waitFor(() => expect(map.adapter.fitTo).toHaveBeenCalledTimes(2));
+    const [points, expandedPadding] = map.adapter.fitTo.mock.lastCall ?? [];
+
+    expect(points).toHaveLength(2);
+    expect(expandedPadding?.bottom).toBeGreaterThan(456);
+    expect(collapsed?.bottom).toBeLessThan(456);
+    expect(expandedPadding?.top).toBe(collapsed?.top);
+  });
+
   it("opens expanded when a post or a query is already requested", () => {
     mockViewport(true);
     renderScreen({ initialBookmarkId: walk.bookmark.id });
@@ -906,7 +957,7 @@ describe("PlaceMapScreen on a phone (bottom sheet)", () => {
       "glass-surface",
     );
     expect(
-      screen.getByRole("searchbox", { name: "지도 검색" }).closest("div")
+      screen.getByRole("searchbox", { name: "지도 검색" }).closest("label")
         ?.classList,
     ).toContain("map-search-bar");
   });

@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: (await import("../../__tests__/support/router-link")).RouterLink,
+}));
 vi.mock("../../lib/api-client", () => ({
   getAiAnalytics: vi.fn(),
   getAiUsage: vi.fn(),

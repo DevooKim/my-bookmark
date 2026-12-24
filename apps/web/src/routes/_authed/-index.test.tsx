@@ -1,15 +1,21 @@
 import type { Bookmark, CategoryWithCount } from "@my-bookmark/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ApiClientError,
+  createBookmark,
   createImage,
+  deleteBookmark,
+  getBookmark,
   listBookmarks,
   listCategories,
   recategorizeBookmark,
@@ -20,16 +26,29 @@ import {
   BookmarkDialog,
   EditBookmarkDialog,
 } from "./-components/bookmark-dialogs";
-import { HomePage } from "./index";
+import { type BookmarkFilters, HomePage } from "./index";
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: (await import("../../__tests__/support/router-link")).RouterLink,
+}));
 vi.mock("../../lib/api-client", () => ({
   ApiClientError: class ApiClientError extends Error {
-    status = 500;
+    constructor(
+      message: string,
+      public readonly status = 500,
+      public readonly details?: unknown,
+    ) {
+      super(message);
+    }
   },
   createBookmark: vi.fn(),
   createCategory: vi.fn(),
   createImage: vi.fn(),
   deleteBookmark: vi.fn(),
+  getBookmark: vi.fn(),
   listBookmarks: vi.fn(),
   listCategories: vi.fn(),
   recategorizeBookmark: vi.fn(),
@@ -57,6 +76,7 @@ vi.mock("@tanstack/react-virtual", () => ({
       })),
     measureElement: vi.fn(),
     options: { scrollMargin: 0 },
+    takeSnapshot: () => [],
   }),
 }));
 
@@ -111,14 +131,37 @@ const category: CategoryWithCount = {
   bookmarkCount: 1,
 };
 
-function renderHome() {
+// 라우트처럼 필터를 밖에서 들고 있는다. 버튼은 라이브러리 탭을 다시 누른 것과 같다.
+function HomeHarness({
+  onFilters,
+}: {
+  onFilters?: ((filters: BookmarkFilters) => void) | undefined;
+}) {
+  const [filters, setFilters] = useState<BookmarkFilters>({});
+  return (
+    <>
+      <button onClick={() => setFilters({})} type="button">
+        URL 초기화
+      </button>
+      <HomePage
+        filters={filters}
+        onFiltersChange={(next) => {
+          onFilters?.(next);
+          setFilters(next);
+        }}
+      />
+    </>
+  );
+}
+
+function renderHome(onFilters?: (filters: BookmarkFilters) => void) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <HomePage />
+      <HomeHarness onFilters={onFilters} />
     </QueryClientProvider>,
   );
 }
@@ -152,7 +195,6 @@ describe("HomePage", () => {
     const localityLabels = screen.getAllByText("지역: 서울 성수동");
     expect(localityLabels).toHaveLength(2);
     expect(localityLabels[0]?.parentElement?.className).toContain("truncate");
-    expect(mapLinks[1]?.className).toContain("pointer-events-auto");
     expect(mapLinks[0]?.className).toContain("hover:bg-blue-700");
     expect(mapLinks[0]?.className).toContain("hover:text-white");
     expect(mapLinks[0]?.className).not.toContain("hover:bg-[#03c75a]");
@@ -251,7 +293,6 @@ describe("HomePage", () => {
     expect(tagButton.className).toContain("hidden");
     expect(tagButton.className).toContain("sm:inline-flex");
     expect(tagButton.className).toContain("min-h-7");
-    expect(tagButton.className).toContain("text-[0.6875rem]");
     expect(tagButton.className).not.toContain("min-h-11");
   });
 
@@ -348,7 +389,7 @@ describe("HomePage", () => {
     ).not.toBe(0);
   });
 
-  it("renders the AI summary clamped to three lines", async () => {
+  it("clamps the AI summary to two lines on phones and three on desktop", async () => {
     vi.mocked(listCategories).mockResolvedValue({ items: [] });
     vi.mocked(listBookmarks).mockResolvedValue({
       items: [
@@ -365,7 +406,8 @@ describe("HomePage", () => {
     const summary = await screen.findByText(
       "요약 첫 문장. 요약 둘째 문장. 요약 셋째 문장.",
     );
-    expect(summary.className).toContain("line-clamp-3");
+    expect(summary.classList).toContain("line-clamp-2");
+    expect(summary.classList).toContain("sm:line-clamp-3");
   });
 
   it("filters image items and opens image cards internally", async () => {
@@ -384,16 +426,188 @@ describe("HomePage", () => {
       expect(listBookmarks).toHaveBeenLastCalledWith({ kind: "image" }),
     );
     const detailLink = await screen.findByRole("link", {
-      name: "푸른 바다 풍경 크게 보기",
+      name: "푸른 바다 풍경",
     });
     expect(detailLink.getAttribute("href")).toBe(`/images/${imageBookmark.id}`);
     expect(detailLink.getAttribute("target")).toBeNull();
-    expect(detailLink.className).toContain("absolute");
-    expect(detailLink.className).toContain("inset-0");
     expect(screen.getByRole("img", { name: "푸른 바다 풍경" })).toHaveProperty(
       "src",
       imageBookmark.image.thumbnailUrl,
     );
+  });
+
+  it("offers a way back instead of the first-use message when a filter matches nothing", async () => {
+    vi.mocked(listCategories).mockResolvedValue({ items: [] });
+    vi.mocked(listBookmarks).mockImplementation(async ({ kind }) => ({
+      items: kind ? [] : [bookmark],
+      nextCursor: null,
+    }));
+
+    renderHome();
+
+    await screen.findByText("React 19 핵심 변경 사항");
+    fireEvent.click(screen.getByRole("button", { name: "이미지" }));
+    expect(await screen.findByText("조건에 맞는 북마크가 없어요")).toBeTruthy();
+    expect(screen.queryByText("첫 링크를 담아보세요")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 보기" }));
+    expect(await screen.findByText("React 19 핵심 변경 사항")).toBeTruthy();
+  });
+
+  it("does not claim there are no results before the new search has answered", async () => {
+    vi.mocked(listCategories).mockResolvedValue({ items: [] });
+    vi.mocked(listBookmarks)
+      .mockResolvedValueOnce({ items: [], nextCursor: null })
+      .mockReturnValue(new Promise(() => {}));
+
+    renderHome();
+    expect(await screen.findByText("첫 링크를 담아보세요")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "이미지" }));
+    expect(await screen.findByText("북마크를 불러오는 중")).toBeTruthy();
+    expect(screen.queryByText("조건에 맞는 북마크가 없어요")).toBeNull();
+  });
+
+  it("refreshes category counts when AI finishes filing a bookmark", async () => {
+    vi.mocked(listCategories).mockResolvedValue({ items: [category] });
+    vi.mocked(listBookmarks)
+      .mockResolvedValueOnce({
+        items: [{ ...bookmark, aiStatus: "pending" }],
+        nextCursor: null,
+      })
+      .mockResolvedValue({ items: [bookmark], nextCursor: null });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
+    renderHome();
+    expect(await screen.findByText("AI 분석 중…")).toBeTruthy();
+    expect(listCategories).toHaveBeenCalledOnce();
+
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() => expect(screen.queryByText("AI 분석 중…")).toBeNull());
+    await waitFor(() => expect(listCategories).toHaveBeenCalledTimes(2));
+    vi.useRealTimers();
+  });
+
+  it("reports a failed load and retries it", async () => {
+    vi.mocked(listCategories).mockResolvedValue({ items: [] });
+    vi.mocked(listBookmarks).mockRejectedValueOnce(new Error("offline"));
+
+    renderHome();
+
+    expect(await screen.findByText("북마크를 불러오지 못했어요")).toBeTruthy();
+    expect(screen.queryByText("첫 링크를 담아보세요")).toBeNull();
+
+    vi.mocked(listBookmarks).mockResolvedValue({
+      items: [bookmark],
+      nextCursor: null,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+    expect(await screen.findByText("React 19 핵심 변경 사항")).toBeTruthy();
+  });
+
+  it("keeps the search box in step with the URL in both directions", async () => {
+    vi.mocked(listCategories).mockResolvedValue({ items: [] });
+    vi.mocked(listBookmarks).mockResolvedValue({ items: [], nextCursor: null });
+    const onFilters = vi.fn();
+
+    renderHome(onFilters);
+
+    const input = screen.getByRole<HTMLInputElement>("searchbox");
+    fireEvent.change(input, { target: { value: "서촌 " } });
+    await waitFor(() =>
+      expect(onFilters).toHaveBeenLastCalledWith({ q: "서촌" }),
+    );
+    // 공백을 잘라 URL에 넣더라도 입력 중인 글자는 건드리지 않는다.
+    expect(input.value).toBe("서촌 ");
+
+    fireEvent.click(screen.getByRole("button", { name: "URL 초기화" }));
+    await waitFor(() => expect(input.value).toBe(""));
+    expect(onFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides empty categories from the filter and toggles the chosen one off", async () => {
+    vi.mocked(listCategories).mockResolvedValue({
+      items: [
+        category,
+        { ...category, id: imageBookmark.id, name: "공연", bookmarkCount: 0 },
+      ],
+    });
+    vi.mocked(listBookmarks).mockResolvedValue({ items: [], nextCursor: null });
+    const onFilters = vi.fn();
+
+    renderHome(onFilters);
+
+    const chip = await screen.findByRole("button", { name: /^개발/ });
+    expect(screen.queryByRole("button", { name: /공연/ })).toBeNull();
+    fireEvent.click(chip);
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(chip);
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
+    expect(onFilters).toHaveBeenLastCalledWith({ categoryId: undefined });
+  });
+
+  it("deletes only after confirmation", async () => {
+    vi.mocked(listCategories).mockResolvedValue({ items: [] });
+    vi.mocked(listBookmarks).mockResolvedValue({
+      items: [bookmark],
+      nextCursor: null,
+    });
+    vi.mocked(deleteBookmark).mockResolvedValue();
+    const confirmSpy = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirmSpy);
+
+    renderHome();
+
+    const menuButton = await screen.findByRole("button", {
+      name: "북마크 메뉴",
+    });
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole("button", { name: "삭제" }));
+    expect(confirmSpy).toHaveBeenCalledOnce();
+    expect(deleteBookmark).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole("button", { name: "삭제" }));
+    await waitFor(() => expect(deleteBookmark).toHaveBeenCalledOnce());
+
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the card menu as a sheet outside the transformed list on phones", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    vi.mocked(listCategories).mockResolvedValue({ items: [] });
+    vi.mocked(listBookmarks).mockResolvedValue({
+      items: [bookmark],
+      nextCursor: null,
+    });
+
+    renderHome();
+
+    const menuButton = await screen.findByRole("button", {
+      name: "북마크 메뉴",
+    });
+    fireEvent.click(menuButton);
+    const sheet = screen.getByRole("dialog", {
+      name: "React 19 핵심 변경 사항",
+    });
+    expect(sheet.closest(".virtual-bookmark-row")).toBeNull();
+    // 시트 안을 눌러도 닫히지 않고, 항목을 고르면 시트를 닫고 실행한다.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "편집" }));
+    fireEvent.click(screen.getByRole("button", { name: "편집" }));
+    expect(
+      await screen.findByRole("dialog", { name: "북마크 편집" }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    vi.unstubAllGlobals();
   });
 });
 
@@ -507,18 +721,45 @@ describe("BookmarkDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("renders the add dialog with an opaque surface", () => {
+  it("saves a shared link with AI by default and points to an existing copy", async () => {
     const queryClient = new QueryClient();
+    const onClose = vi.fn();
+    const onShowExisting = vi.fn();
+    vi.mocked(createBookmark).mockRejectedValue(
+      new ApiClientError("이미 저장된 링크", 409, {
+        error: {
+          code: "CONFLICT",
+          message: "이미 저장된 링크",
+          details: { existingId: bookmark.id },
+        },
+      }),
+    );
+    vi.mocked(getBookmark).mockResolvedValue(bookmark);
 
     render(
       <QueryClientProvider client={queryClient}>
-        <BookmarkDialog categories={[]} onClose={vi.fn()} />
+        <BookmarkDialog
+          categories={[]}
+          initialUrl="https://example.com/react?utm_source=share"
+          onClose={onClose}
+          onShowExisting={onShowExisting}
+        />
       </QueryClientProvider>,
     );
 
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.className).toContain("dialog-surface-opaque");
-    expect(dialog.parentElement?.className).toContain("dialog-scrim-blur");
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+    expect(vi.mocked(createBookmark).mock.calls[0]?.[0]).toEqual({
+      url: "https://example.com/react?utm_source=share",
+      mode: "ai",
+      title: null,
+    });
+
+    toastError.mock.calls[0]?.[1].action.onClick();
+    await waitFor(() =>
+      expect(onShowExisting).toHaveBeenCalledWith("https://example.com/react"),
+    );
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("opens as a labelled modal dialog", () => {
@@ -565,14 +806,17 @@ describe("BookmarkDialog", () => {
     );
 
     const dialog = screen.getByRole("dialog");
+    const backdrop = dialog.parentElement as HTMLElement;
+    fireEvent.pointerDown(dialog);
     fireEvent.click(dialog);
+    // 입력칸의 글자를 끌어서 고르다 배경에서 놓은 경우
+    fireEvent.click(backdrop);
     expect(onClose).not.toHaveBeenCalled();
 
-    const backdrop = dialog.parentElement;
-    expect(backdrop).not.toBeNull();
-    if (backdrop) {
-      fireEvent.pointerDown(backdrop);
-    }
+    // 누르는 순간 닫으면 뒤이은 click이 배경 아래 카드의 링크를 연다.
+    fireEvent.pointerDown(backdrop);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(backdrop);
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -609,10 +853,6 @@ describe("EditBookmarkDialog", () => {
           onClose={vi.fn()}
         />
       </QueryClientProvider>,
-    );
-
-    expect(screen.getByRole("dialog").className).toContain(
-      "dialog-surface-opaque",
     );
 
     fireEvent.change(screen.getByLabelText("카테고리"), {

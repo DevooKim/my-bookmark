@@ -1,7 +1,12 @@
 import type { BookmarkPlace } from "@my-bookmark/shared";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BookmarkPlaces } from "./bookmark-places";
+
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: (await import("../../../__tests__/support/router-link")).RouterLink,
+}));
 
 afterEach(cleanup);
 

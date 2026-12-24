@@ -2,7 +2,7 @@
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MOBILE_MAP_QUERY, useMediaQuery } from "./use-media-query";
+import { MOBILE_QUERY, useMediaQuery } from "./use-media-query";
 
 afterEach(() => {
   cleanup();
@@ -11,7 +11,7 @@ afterEach(() => {
 
 describe("useMediaQuery", () => {
   it("is false when matchMedia is unavailable", () => {
-    const { result } = renderHook(() => useMediaQuery(MOBILE_MAP_QUERY));
+    const { result } = renderHook(() => useMediaQuery(MOBILE_QUERY));
     expect(result.current).toBe(false);
   });
 
@@ -30,9 +30,7 @@ describe("useMediaQuery", () => {
       value: vi.fn(() => list),
     });
 
-    const { result, unmount } = renderHook(() =>
-      useMediaQuery(MOBILE_MAP_QUERY),
-    );
+    const { result, unmount } = renderHook(() => useMediaQuery(MOBILE_QUERY));
     expect(result.current).toBe(true);
 
     list.matches = false;
