@@ -33,6 +33,7 @@
 
 | 날짜 | 결정 | 이유 |
 | --- | --- | --- |
+| 2026-12-25 | 지도에서 선택한 게시물을 React state에서 URL `bookmark`로 옮기고, 고를 때 기록을 쌓는다. 선택 패널 오른쪽의 X는 제목 왼쪽의 뒤로 버튼으로 바꿨다. | 목록에서 게시물을 누른 뒤 뒤로 가면 목록이 아니라 지도 화면 자체를 벗어났고, X는 돌아가는 버튼으로 보이지 않았다. |
 | 2026-12-24 | 모바일 사용성 개선(`afd58eb` API, `60b153c` web)을 `origin/main`에 push하고 myserver에 배포했다. 이전 이미지는 `localhost/my-bookmark_api:rollback-20261224-d9dfa4d` / `localhost/my-bookmark_web:rollback-20261224-d9dfa4d`로 보존했고, 되돌리는 명령은 2026-11-16 배포 항목에서 태그만 바꾸면 된다. 컨테이너와 함께 사라지는 Caddy 접속 로그는 `~/data/my-bookmark/logs/access-20261206-20261224.log`로 복사했다. 공개 smoke: 빌드 ID `2026-12-24T08:57:41.119Z`, `/api/health`·`/api/health/ready` 200, 무토큰 `/api/me` 401, `/`·`/login`·`/map` 200, 없는 asset 404, `/sw.js`·CSS `no-cache`, 격리 Chromium 390px에서 로그인 화면 이동·SW 활성화·콘솔 오류 0건. 로그인이 필요한 화면은 운영에서 열어 보지 않았다. | 매월 리마인더 수정이 API에 있어 web과 함께 배포했다. 교체 중 `podman stop`이 `conmon exited prematurely`를 내며 실패해 스크립트가 멈췄고, 접속이 약 3분 끊겼다(API 중단은 5초). 이 오류가 나도 컨테이너는 멈춘 상태였으므로, `podman inspect`의 `State.Running`이 `false`인지 확인하고 `podman rm`으로 이어 가면 된다. |
 | 2026-12-24 | 홈 필터(`categoryId`·`kind`·`q`)를 React state에서 URL 검색 파라미터로 옮기고, 종류와 카테고리 칩을 한 줄로 합쳤다. 북마크가 0개인 카테고리는 칩에서 뺀다. | 이미지 상세에 다녀오면 필터와 스크롤이 초기화됐고, 390px에서 검색·필터가 212px를 차지했다(변경 후 약 128px). |
 | 2026-12-24 | 화면 이동(HTML)도 서비스 워커가 `/` 셸로 저장하고 network-first로 받되, 3초 동안 답이 없으면 저장본으로 연다. `_authed` 레이아웃은 세션 확인을 기다리지 않는다. 연결 확인(`getMe`)은 8초에 끊고 화면 위에 안내를 띄운다. | 통신이 약하거나 집 서버가 멈추면 요청이 실패하지 않고 매달린다(Funnel로 공개돼 있어 VPN을 꺼도 접속은 된다). 프로덕션 빌드에서 서버를 멈추고 측정: 이전에는 12초 안에 화면이 뜨지 않았고, 이후에는 3.7초에 뜬다. |

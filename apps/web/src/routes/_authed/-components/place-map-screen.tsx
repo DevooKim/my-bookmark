@@ -1,5 +1,13 @@
 import type { BookmarkPlace, PlaceGroup } from "@my-bookmark/shared";
-import { ChevronUp, Eye, EyeOff, MapPin, Minus, Plus, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  MapPin,
+  Minus,
+  Plus,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   groupColor,
@@ -43,7 +51,13 @@ export interface PlaceMapScreenProps {
   // URL의 q 검색 파라미터(적용된 검색어)
   query: string;
   onQueryChange(query: string): void;
-  initialBookmarkId?: string | undefined;
+  // URL의 bookmark 검색 파라미터(선택된 게시물). 뒤로 가기로 목록에 돌아올 수 있게 URL이 원본이다.
+  selectedId: string | null;
+  onSelect(id: string): void;
+  // 사용자가 목록으로 돌아간다.
+  onBack(): void;
+  // 선택된 게시물이 결과에서 빠져 선택만 지운다.
+  onSelectionLost(): void;
   // null이면 지도 대신 안내 문구를 보여 준다(키 미설정).
   createAdapter: MapAdapterFactory | null;
   onOpenNaverMap(place: BookmarkPlace): void;
@@ -56,14 +70,14 @@ export function PlaceMapScreen({
   hasError,
   query,
   onQueryChange,
-  initialBookmarkId,
+  selectedId,
+  onSelect,
+  onBack,
+  onSelectionLost,
   createAdapter,
   onOpenNaverMap,
 }: PlaceMapScreenProps) {
   const [input, setInput] = useState(query);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialBookmarkId ?? null,
-  );
   // 지도에서 숨긴 게시물. 저장소는 클라이언트에서만 읽을 수 있어 마운트 후 불러온다.
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -77,7 +91,7 @@ export function PlaceMapScreen({
   const isMobile = useMediaQuery(MOBILE_QUERY);
   // 모바일 하단 시트. 선택·검색어가 이미 있으면 목록부터 펼쳐 연다.
   const [sheetState, setSheetState] = useState<SheetState>(
-    initialBookmarkId || query.trim().length > 0 ? "expanded" : "collapsed",
+    selectedId || query.trim().length > 0 ? "expanded" : "collapsed",
   );
   const [hoveredGroupId, setHoveredGroupId] = useState<string | null>(null);
   const [hoveredPlaceId, setHoveredPlaceId] = useState<string | null>(null);
@@ -135,16 +149,19 @@ export function PlaceMapScreen({
     [hiddenPlaceIds],
   );
 
-  // 선택이 바뀌면 이전 화면의 호버 상태는 의미가 없다(행이 언마운트되어 leave가 오지 않는다).
   // 모바일에서는 게시물을 선택하면 시트를 펼쳐 장소 목록을 보여 준다.
-  const selectGroup = useCallback((id: string | null) => {
-    setSelectedId(id);
+  const selectGroup = (id: string) => {
+    setSheetState("expanded");
+    onSelect(id);
+  };
+
+  // 선택이 바뀌면(뒤로 가기 포함) 이전 화면의 호버 상태는 의미가 없다(행이 언마운트되어
+  // leave가 오지 않는다).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 선택이 바뀔 때만 비운다.
+  useEffect(() => {
     setHoveredGroupId(null);
     setHoveredPlaceId(null);
-    if (id !== null) {
-      setSheetState("expanded");
-    }
-  }, []);
+  }, [selectedId]);
 
   // 입력은 200ms 디바운스해 URL 검색 파라미터에 반영한다.
   useEffect(() => {
@@ -162,9 +179,9 @@ export function PlaceMapScreen({
   // 게시물의 "지도에서 보기"로 들어오면 아직 이전 목록이라 그 게시물이 없다.
   useEffect(() => {
     if (selectedId && !isLoading && !isFetching && !selected) {
-      selectGroup(null);
+      onSelectionLost();
     }
-  }, [selectedId, isLoading, isFetching, selected, selectGroup]);
+  }, [selectedId, isLoading, isFetching, selected, onSelectionLost]);
 
   // 숨긴 게시물을 선택하면 자동으로 다시 표시한다(마커 계산은 이미 선택을 우선한다).
   useEffect(() => {
@@ -190,8 +207,13 @@ export function PlaceMapScreen({
     },
     // 모바일에서 지도를 탭하면 선택은 두고 시트만 접는다(접힌 시트가 선택된 제목을 보여 준다).
     // 데스크톱에서는 지금처럼 선택을 해제한다.
-    clearSelection: () =>
-      isMobile ? setSheetState("collapsed") : selectGroup(null),
+    clearSelection: () => {
+      if (isMobile) {
+        setSheetState("collapsed");
+      } else if (selectedId) {
+        onBack();
+      }
+    },
     collapseSheet: () => {
       if (isMobile) {
         setSheetState("collapsed");
@@ -456,7 +478,7 @@ export function PlaceMapScreen({
               color={groupColor(
                 colorIndex.get(selected.group.bookmark.id) ?? 0,
               )}
-              onClose={() => selectGroup(null)}
+              onBack={onBack}
               onOpenNaverMap={onOpenNaverMap}
               onlySelected={onlySelected}
               onToggleOnlySelected={toggleOnlySelected}
@@ -660,7 +682,7 @@ function SheetHandle({
 function SelectedGroup({
   result,
   color,
-  onClose,
+  onBack,
   onPlaceFocus,
   onPlaceHover,
   hiddenPlaceIds,
@@ -671,7 +693,7 @@ function SelectedGroup({
 }: {
   result: { group: PlaceGroup; places: BookmarkPlace[] };
   color: string;
-  onClose(): void;
+  onBack(): void;
   onPlaceFocus(place: BookmarkPlace): void;
   onPlaceHover(placeId: string | null): void;
   hiddenPlaceIds: ReadonlySet<string>;
@@ -685,6 +707,14 @@ function SelectedGroup({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
+        <button
+          aria-label="목록으로 돌아가기"
+          className="icon-button shrink-0"
+          onClick={onBack}
+          type="button"
+        >
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+        </button>
         <span
           aria-hidden="true"
           className="h-3 w-3 shrink-0 rounded-full"
@@ -701,14 +731,6 @@ function SelectedGroup({
         >
           {bookmark.title}
         </a>
-        <button
-          aria-label="선택 해제"
-          className="icon-button"
-          onClick={onClose}
-          type="button"
-        >
-          <X className="h-4 w-4" />
-        </button>
       </div>
       <button
         aria-checked={onlySelected}

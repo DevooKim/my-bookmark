@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useCallback, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   GROUP_COLORS,
@@ -106,9 +107,29 @@ function createFakeMap() {
   };
 }
 
-function renderScreen(overrides: Partial<PlaceMapScreenProps> = {}) {
+type ScreenProps = Omit<
+  PlaceMapScreenProps,
+  "selectedId" | "onSelect" | "onBack" | "onSelectionLost"
+> & { initialBookmarkId?: string };
+
+// 실제로는 URL이 들고 있는 선택을 대신한다(기록 동작은 -map.test.tsx에서 본다).
+function ScreenWithSelection({ initialBookmarkId, ...props }: ScreenProps) {
+  const [selectedId, setSelectedId] = useState(initialBookmarkId ?? null);
+  const clear = useCallback(() => setSelectedId(null), []);
+  return (
+    <PlaceMapScreen
+      {...props}
+      onBack={clear}
+      onSelect={setSelectedId}
+      onSelectionLost={clear}
+      selectedId={selectedId}
+    />
+  );
+}
+
+function renderScreen(overrides: Partial<ScreenProps> = {}) {
   const map = createFakeMap();
-  const props: PlaceMapScreenProps = {
+  const props: ScreenProps = {
     groups,
     isLoading: false,
     isFetching: false,
@@ -119,7 +140,7 @@ function renderScreen(overrides: Partial<PlaceMapScreenProps> = {}) {
     onOpenNaverMap: vi.fn(),
     ...overrides,
   };
-  const view = render(<PlaceMapScreen {...props} />);
+  const view = render(<ScreenWithSelection {...props} />);
   return { ...view, map, props };
 }
 
@@ -172,7 +193,7 @@ describe("PlaceMapScreen", () => {
     expect(screen.getByRole("link", { name: "대전 라멘 지도" })).toBeTruthy();
     expect(screen.getByText("이키야")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "선택 해제" }));
+    fireEvent.click(screen.getByRole("button", { name: "목록으로 돌아가기" }));
     await waitFor(() =>
       expect(
         map.lastMarkers().every((marker) => marker.state === "normal"),
@@ -266,12 +287,16 @@ describe("PlaceMapScreen", () => {
       initialBookmarkId: cafes.bookmark.id,
     });
     await waitFor(() => expect(map.adapter.setMarkers).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: "선택 해제" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "목록으로 돌아가기" }),
+    ).toBeTruthy();
 
-    rerender(<PlaceMapScreen {...props} query="이키야" />);
+    rerender(<ScreenWithSelection {...props} query="이키야" />);
 
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "선택 해제" })).toBeNull(),
+      expect(
+        screen.queryByRole("button", { name: "목록으로 돌아가기" }),
+      ).toBeNull(),
     );
     expect(map.lastMarkers().map((marker) => marker.state)).toEqual(["normal"]);
   });
@@ -582,7 +607,9 @@ describe("PlaceMapScreen", () => {
       expect(
         window.localStorage.getItem("my-bookmark:map-hidden-groups"),
       ).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "선택 해제" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "목록으로 돌아가기" }),
+      );
       await waitFor(() => expect(map.lastMarkers()).toHaveLength(4));
     });
 
@@ -683,7 +710,9 @@ describe("PlaceMapScreen", () => {
         JSON.parse(window.localStorage.getItem(PLACES_KEY) ?? "[]"),
       ).toEqual([firstCafe]);
 
-      fireEvent.click(screen.getByRole("button", { name: "선택 해제" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "목록으로 돌아가기" }),
+      );
       const row = screen
         .getByRole("button", { name: /서촌 카페 6곳 추천/ })
         .closest("li") as HTMLElement;
@@ -872,9 +901,11 @@ describe("PlaceMapScreen on a phone (bottom sheet)", () => {
       isFetching: true,
     });
 
-    rerender(<PlaceMapScreen {...props} groups={groups} isFetching={false} />);
+    rerender(
+      <ScreenWithSelection {...props} groups={groups} isFetching={false} />,
+    );
     expect(
-      await screen.findByRole("button", { name: "선택 해제" }),
+      await screen.findByRole("button", { name: "목록으로 돌아가기" }),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "대전 라멘 지도" })).toBeTruthy();
   });
@@ -1093,7 +1124,7 @@ describe("only the selected post (shared by phone and desktop)", () => {
 
     fireEvent.click(toggle());
     await waitFor(() => expect(map.lastMarkers()).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "선택 해제" }));
+    fireEvent.click(screen.getByRole("button", { name: "목록으로 돌아가기" }));
     await waitFor(() => expect(map.lastMarkers()).toHaveLength(4));
     expect(map.lastMarkers().every((marker) => marker.state === "normal")).toBe(
       true,
