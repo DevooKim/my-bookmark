@@ -229,6 +229,19 @@ func dayFor(at, rec, tz string) any {
 	loc, _ := time.LoadLocation(tz)
 	return t.In(loc).Day()
 }
+
+// anchorDay keeps the monthly anchor when an edit stays on the same local date,
+// so changing the hour of a clamped run (31st -> Feb 28) still returns to the 31st.
+func anchorDay(current *reminder, at, rec, tz string, loc *time.Location) any {
+	if current.Day != nil && rec == "monthly" && current.Recurrence == rec && current.Timezone == tz {
+		before, _ := time.Parse(time.RFC3339Nano, current.RemindAt)
+		after, _ := time.Parse(time.RFC3339Nano, at)
+		if before.In(loc).Format(time.DateOnly) == after.In(loc).Format(time.DateOnly) {
+			return *current.Day
+		}
+	}
+	return dayFor(at, rec, tz)
+}
 func registerReminders(mux *http.ServeMux, a *core.App) {
 	mux.HandleFunc("GET /api/reminders", func(w http.ResponseWriter, r *http.Request) {
 		q := url.Values{"select": {selection}, "user_id": {"eq." + core.UserID(r)}, "status": {"neq.cancelled"}, "order": {"remind_at.asc"}}
@@ -330,17 +343,7 @@ func registerReminders(mux *http.ServeMux, a *core.App) {
 			validation(w, "Only recurring reminders can be disabled")
 			return
 		}
-		var day any
-		if rec == "monthly" {
-			_, a1 := in["remindAt"]
-			_, a2 := in["recurrence"]
-			_, a3 := in["recurrenceTimezone"]
-			if !a1 && !a2 && !a3 && current.Day != nil {
-				day = *current.Day
-			} else {
-				day = dayFor(at, rec, tz)
-			}
-		}
+		day := anchorDay(current, at, rec, tz, loc)
 		if v, ok := in["isEnabled"]; ok && v.(bool) && !current.Enabled && rec != "none" {
 			t, _ := time.Parse(time.RFC3339Nano, at)
 			if !t.After(time.Now()) {

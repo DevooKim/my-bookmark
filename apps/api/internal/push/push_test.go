@@ -55,6 +55,32 @@ func TestNextReminderCalendarAndTimezones(t *testing.T) {
 	}
 }
 
+func TestAnchorDaySurvivesSameDateEdits(t *testing.T) {
+	seoul, err := time.LoadLocation("Asia/Seoul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := 31
+	// 2026-02-28 09:00 in Seoul: the clamped February run of a reminder set for the 31st.
+	current := &reminder{RemindAt: "2026-02-28T00:00:00+00:00", Recurrence: "monthly", Timezone: "Asia/Seoul", Day: &day}
+	cases := []struct {
+		name, at, recurrence string
+		want                 any
+	}{
+		{"untouched", current.RemindAt, "monthly", 31},
+		{"same date, other hour", "2026-02-28T12:00:00Z", "monthly", 31},
+		{"other local date", "2026-02-28T15:00:00Z", "monthly", 1},
+		{"no longer monthly", current.RemindAt, "weekly", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := anchorDay(current, tc.at, tc.recurrence, "Asia/Seoul", seoul); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func configureTestPush(t *testing.T) (string, string) {
 	t.Helper()
 	private, public, err := webpush.GenerateVAPIDKeys()
